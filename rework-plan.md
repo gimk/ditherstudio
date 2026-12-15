@@ -752,7 +752,9 @@ Synth (`renderer.ts` field code, `math.ts`, `SynthControls`), particles, 3D mode
 auto-resolution, randomizer, and the current `App.tsx` / `AsciiViewport.tsx` /
 `rasterEngine.ts` orchestration (their reusable maths is extracted first).
 
-`gif.ts` and `video.ts` are kept in the repo but unused until animation comes back.
+`gif.ts` and `video.ts` are kept in the repo, unchanged, in `src/legacy/`. That folder is
+excluded from the type check and the build, because these files import parked modules.
+What to do with them is decided at merge time.
 
 ### New code
 
@@ -863,17 +865,21 @@ Each phase ends with something usable and demoable.
 
 ---
 
-## 13. Open questions
+## 13. Decisions and open questions
 
-1. **Name.** "Dither Studio" describes one step of the new tool. Keep the name for
-   continuity, or rename once the rework ships?
-2. **Visual identity.** Keep the brutalist terminal look of the current UI? The chain
-   editor and image sets may want a bit more visual room; the style can stay.
-3. **Simple / advanced UI modes.** Today there are two sidebar layouts. Proposal: one
-   inspector, with the link editor's three levels acting as the simple/advanced split.
-4. **Recipes and the current presets.** Rewrite the existing presets as recipes where they
-   translate (ASCII ones do), drop the rest?
-5. **Share links** from the current app: worth a converter for ASCII/pixel links into the
-   new document, or accept that old links open on the old site only?
-6. **Deployment.** Should the rework be deployed to a preview URL (e.g. a `next.`
-   subdomain) during development, while the current site stays as is?
+### Decided
+
+- **Visual identity:** keep the current brutalist terminal style (`terminal.css`).
+- **UI modes:** one mode only. One inspector; the link editor's three levels (§6) are the
+  only simple/advanced split. The current simple/advanced sidebar layouts are not kept.
+- **Current presets and code:** keep nothing that the new tool does not need. Presets
+  that translate directly into recipes may be rewritten as recipes; the rest are dropped.
+- **Deployment:** during development, the rework is deployed to a preview URL. The current
+  site stays as it is.
+
+### Deferred (not needed now)
+
+- **Name.** "Dither Studio" describes one step of the new tool. Decide later.
+- **`gif.ts` / `video.ts`.** Kept in `src/legacy/` for now. Decide when the branch merges.
+- **Old share links.** Converter for ASCII/pixel links, or old links open on the old site
+  only. Decide later.
