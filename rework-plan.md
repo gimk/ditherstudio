@@ -113,7 +113,8 @@ image.
 - **Reused:** media loading, crop marquee (`CropOverlay.tsx`), `computeMediaFraming` and
   the normalized-crop logic from `mediaRenderer.ts`. These are proven code and fit as is.
 - The decoded image is kept at full resolution as an `ImageBitmap`. A **working copy** is
-  made at most `4096` px on the long edge, as linear-light `Float32Array` RGBA. Sampling
+  made at most `2048` px on the long edge for interactive work (a summed-area table of a
+  4096 px image takes about 540 MB; 2048 px takes about 135 MB). Export may use up to `4096` px, as linear-light `Float32Array` RGBA. Sampling
   reads from the working copy. Export can read the full-resolution image if a cell is
   smaller than one working pixel.
 
@@ -816,14 +817,16 @@ renderer regressions.
 
 ## 12. Roadmap
 
-Each phase ends with something usable and demoable.
+Phases are named by the **building blocks** they add. Every block works with all the others:
+a new content type works on every grid, with every link. The looks named under
+"Milestone" are only the first recipes that a phase makes possible, not separate features.
 
 ### Phase 0 — Groundwork
 - New folder structure, move kept modules, delete parked ones, build green.
 - Vitest set up. Document types + defaults + undo store.
 - WebGL2 renderer skeleton: one instanced quad, pan/zoom.
 
-### Phase 1 — Pixelate and halftone (first end-to-end)
+### Phase 1 — Pipeline end to end, shape content
 - Source: load, crop, framing.
 - Grids: `square`, `rect`, `hex`. Sampling `area` + `center`.
 - Channels: color, brightness, darkness, position, random.
@@ -832,34 +835,34 @@ Each phase ends with something usable and demoable.
   output range.
 - **Milestone:** pixelate, mono halftone, colored dots, from the same UI.
 
-### Phase 2 — ASCII and dithering
+### Phase 2 — Glyph content, dither and steps, Adjust stage
 - Glyph content: font atlas, SDF, charset presets, auto ordering.
 - `choice` property, number → choice.
 - Adjust stage (tone, curve, levels, filters) on the image.
 - `dither` and `steps` as link steps; derived channels.
-- **Milestone:** ASCII at parity with today's ASCII mode, on any grid.
+- **Milestone:** ASCII at parity with today's ASCII mode, on any grid (glyphs + `choice ← brightness`).
 
-### Phase 3 — The link editor
+### Phase 3 — Link editor: chains, knobs, formulas
 - Chain view with step cards, histograms, canvas heat-map preview.
 - Combine with… and sub-chains. Knobs.
 - Formula tab: parser, printer, autocomplete, errors, round-trip.
 - **Milestone:** a non-engineer can build "size from darkness × detail, 4 dithered steps"
   without typing.
 
-### Phase 4 — Mosaics
+### Phase 4 — Image-set content, color matching
 - Image-set import (folder / multi-file), analysis, texture array.
 - Color → choice match, variety, dithered matching.
 - **Milestone:** photo mosaic from a folder of images.
 
-### Phase 5 — Grids, overlap, look
+### Phase 5 — More grid presets, overlap, draw order
 - Remaining presets: `brick`, `diamond`, `triangle`, `radial`, `scatter`; jitter.
 - Draw order modes, inner blend modes, stroke, more shapes, gradient and palette links.
 - Recipe gallery with the looks from the table at the top.
 
-### Phase 6 — Output
+### Phase 6 — Export
 - PNG tiled export, SVG export, project file / bundle, share links.
 
-### Phase 7 — Layers
+### Phase 7 — Multiple layers
 - Layer list UI, per-layer grid, layer blend modes, grid sharing.
 - **Milestone:** CMY color halftone as a three-layer recipe.
 
