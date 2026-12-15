@@ -230,6 +230,7 @@ export class Renderer implements RenderBackend {
     attribute(SHAPE_ATTRIB.stroke, 1, INSTANCE_BYTE_OFFSET.strokeW);
     attribute(SHAPE_ATTRIB.strokeColor, 3, INSTANCE_BYTE_OFFSET.sr);
     attribute(SHAPE_ATTRIB.shape, 1, INSTANCE_BYTE_OFFSET.p0);
+    attribute(SHAPE_ATTRIB.param, 1, INSTANCE_BYTE_OFFSET.p1);
   }
 
   private uploadInstances(): void {

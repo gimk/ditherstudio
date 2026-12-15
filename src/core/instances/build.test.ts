@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ChannelStore, ColorField } from '../channels/compute';
+import type { Color, Layer, Project, PropValue } from '../document/types';
+import { DEFAULT_GRID_COMMON, createDefaultProject } from '../document/defaults';
+import type { CellBuffer } from '../grid/types';
+import type { CellSamples } from '../sampling/sample';
+import { makeLink, setRange } from '../expr/links';
+import { buildInstances, writeBackground } from './build';
+import {
+  createInstanceBuffer,
+  INSTANCE_FIELD,
+  INSTANCE_STRIDE,
+  SHAPE_CIRCLE,
+  SHAPE_LINE,
+  SHAPE_RING,
+  SHAPE_SQUARE,
+} from './types';
+
+const WHITE: Color = { r: 1, g: 1, b: 1, a: 1 };
+
+/** A 2 × 2 grid of 10 × 10 cells, centres at (5,5), (15,5), (5,15), (15,15). */
+function cells(count = 4): CellBuffer {
+  const n = count;
+  const values = new Float32Array(n);
+  const ints = new Int32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    values[i] = 10;
+    ints[i] = i;
+  }
+  return {
+    count: n,
+    cx: Float32Array.from([5, 15, 5, 15].slice(0, n)),
+    cy: Float32Array.from([5, 5, 15, 15].slice(0, n)),
+    w: values.slice(0, n),
+    h: values.slice(0, n),
+    angle: new Float32Array(n),
+    u: Float32Array.from([0.25, 0.75, 0.25, 0.75].slice(0, n)),
+    v: Float32Array.from([0.25, 0.25, 0.75, 0.75].slice(0, n)),
+    row: Int32Array.from([0, 0, 1, 1].slice(0, n)),
+    col: Int32Array.from([0, 1, 0, 1].slice(0, n)),
+    rasterCols: 2,
+    rasterRows: 2,
+    rasterToCell: Int32Array.from([0, 1, 2, 3].slice(0, n)),
+    footprint: { kind: 'rect' },
+  };
+}
+
+/** Opaque mid-grey cells: linear 0.2, alpha 1, coverage 1. */
+function samples(count = 4, alpha = 1, coverage = 1): CellSamples {
+  const n = count;
+  return {
+    count: n,
+    r: new Float32Array(n).fill(0.2),
+    g: new Float32Array(n).fill(0.2),
+    b: new Float32Array(n).fill(0.2),
+    a: new Float32Array(n).fill(alpha),
+    coverage: new Float32Array(n).fill(coverage),
+  };
+}
+
+function channels(values: Record<string, Float32Array | ColorField> = {}): ChannelStore {
+  const store = {
+    get(id: string) {
+      const value = values[id];
+      if (!value) throw new Error(`no channel ${id}`);
+      return value;
+    },
+  };
+  return store as unknown as ChannelStore;
+}
+
+function layerWith(props: Partial<Record<string, PropValue>>, shape: Layer['content'] = {
+  type: 'shape',
+  shape: 'square',
+}): Layer {
+  const project = createDefaultProject();
+  return {
+    ...project.layers[0],
+    grid: { preset: 'square', columns: 2, ...DEFAULT_GRID_COMMON },
+    content: shape,
+    props: props as Layer['props'],
+  };
+}
+
+function projectWith(layer: Layer, background: Project['canvas']['background'] = WHITE): Project {
+  const base = createDefaultProject();
+  return { ...base, layers: [layer as Project['layers'][number]], canvas: { ...base.canvas, background } };
+}
+
+const constant = (value: number | Color | boolean): PropValue => ({ kind: 'const', value });
+
+function field(buffer: { data: Float32Array }, index: number, name: keyof typeof INSTANCE_FIELD): number {
+  return buffer.data[index * INSTANCE_STRIDE + INSTANCE_FIELD[name]];
+}
+
+describe('buildInstances', () => {
+  it('writes a square per cell with the defaults', () => {
+    const layer = layerWith({});
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels());
+
+    expect(buffer.count).toBe(4);
+    // Centres, unmodified.
+    expect(field(buffer, 0, 'x')).toBe(5);
+    expect(field(buffer, 0, 'y')).toBe(5);
+    expect(field(buffer, 3, 'x')).toBe(15);
+    expect(field(buffer, 3, 'y')).toBe(15);
+    // Size 1 means exactly the cell; opacity defaults to 1.
+    expect(field(buffer, 0, 'sx')).toBe(10);
+    expect(field(buffer, 0, 'sy')).toBe(10);
+    expect(field(buffer, 0, 'rot')).toBe(0);
+    expect(field(buffer, 0, 'a')).toBe(1);
+    expect([field(buffer, 0, 'r'), field(buffer, 0, 'g'), field(buffer, 0, 'b')]).toEqual([1, 1, 1]);
+    expect(field(buffer, 0, 'p0')).toBe(SHAPE_SQUARE);
+    expect(field(buffer, 0, 'p1')).toBe(0);
+    // Identity draw order: grid order.
+    expect(Array.from(buffer.drawOrder.slice(0, 4))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('reads a size link through its output range', () => {
+    const darkness = Float32Array.from([0, 0.5, 0.75, 1]);
+    const layer = layerWith({ size: { kind: 'link', expr: setRange(makeLink('size', 'darkness'), 0, 1.5) } });
+    const buffer = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(),
+      channels({ darkness }),
+    );
+
+    // sx = cell width × size.
+    expect(field(buffer, 0, 'sx')).toBeCloseTo(0, 5);
+    expect(field(buffer, 1, 'sx')).toBeCloseTo(7.5, 5);
+    expect(field(buffer, 2, 'sx')).toBeCloseTo(11.25, 5);
+    expect(field(buffer, 3, 'sx')).toBeCloseTo(15, 5);
+  });
+
+  it('reads a gradient colour link', () => {
+    const brightness = Float32Array.from([0, 0.5, 1, 0.25]);
+    const layer = layerWith({ color: { kind: 'link', expr: makeLink('color', 'brightness') } });
+    const buffer = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(),
+      channels({ brightness }),
+    );
+
+    // Black → white gradient: the cell colour is the channel itself.
+    expect(field(buffer, 0, 'r')).toBeCloseTo(0, 5);
+    expect(field(buffer, 1, 'r')).toBeCloseTo(0.5, 5);
+    expect(field(buffer, 2, 'r')).toBeCloseTo(1, 5);
+    expect(field(buffer, 3, 'r')).toBeCloseTo(0.25, 5);
+  });
+
+  it('follows a direct colour channel link', () => {
+    const color: ColorField = {
+      r: Float32Array.from([1, 0, 0, 1]),
+      g: Float32Array.from([0, 1, 0, 1]),
+      b: Float32Array.from([0, 0, 1, 1]),
+    };
+    const layer = layerWith({ color: { kind: 'link', expr: makeLink('color', 'color') } });
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels({ color }));
+
+    expect([field(buffer, 0, 'r'), field(buffer, 0, 'g'), field(buffer, 0, 'b')]).toEqual([1, 0, 0]);
+    expect([field(buffer, 2, 'r'), field(buffer, 2, 'g'), field(buffer, 2, 'b')]).toEqual([0, 0, 1]);
+  });
+
+  it('skips cells without coverage, without alpha and without visibility', () => {
+    const allCoverage = Float32Array.from([1, 0, 1, 1]);
+    const invisibleAboveHalf = Float32Array.from([0, 1, 0.6, 0.4]);
+    const layer = layerWith({
+      visible: { kind: 'link', expr: mapExpr('brightness') },
+    });
+
+    const buffer = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(4, 1, 1),
+      channels({ brightness: invisibleAboveHalf }),
+    );
+    // A numeric visible link means "draw when > 0.5": cells 1 and 2 survive.
+    expect(buffer.count).toBe(2);
+    expect(field(buffer, 0, 'x')).toBe(15);
+    expect(field(buffer, 1, 'y')).toBe(15);
+
+    // A single transparent cell removes exactly that cell.
+    const transparent = samples(4);
+    transparent.a[0] = 0;
+    const second = buildInstances(projectWith(layer), layer, cells(), transparent, channels({ brightness: allCoverage.map(() => 1) as Float32Array }));
+    expect(second.count).toBe(3);
+
+    // Coverage 0 is a cell outside the frame: never drawn, and never a crash.
+    const outside = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(4, 1, 1),
+      channels({ brightness: new Float32Array(4) }),
+    );
+    expect(outside.count).toBe(0);
+    expect(() => buildInstances(projectWith(layer), layer, { ...cells(), count: 0 }, samples(4), channels())).not.toThrow();
+  });
+
+  it('honours a boolean visible constant and a constant opacity', () => {
+    const layer = layerWith({ visible: constant(false) });
+    expect(buildInstances(projectWith(layer), layer, cells(), samples(), channels()).count).toBe(0);
+
+    const half = layerWith({ opacity: constant(0.5) });
+    const buffer = buildInstances(projectWith(half), half, cells(), samples(), channels());
+    expect(field(buffer, 0, 'a')).toBeCloseTo(0.5, 6);
+  });
+
+  it('applies rotation in degrees on top of the cell angle', () => {
+    const grid = cells();
+    grid.angle[0] = Math.PI / 2;
+    const layer = layerWith({ rotation: constant(90) });
+    const buffer = buildInstances(projectWith(layer), layer, grid, samples(), channels());
+    expect(field(buffer, 0, 'rot')).toBeCloseTo(Math.PI, 6);
+  });
+
+  it('turns an offset with the cell', () => {
+    const grid = cells();
+    grid.angle[0] = Math.PI / 2;
+    const layer = layerWith({ offsetX: constant(0.5) });
+    const buffer = buildInstances(projectWith(layer), layer, grid, samples(), channels());
+    // Offset 0.5 cell × 10 = 5, turned 90°: to +y, and y grows downward.
+    expect(field(buffer, 0, 'x')).toBeCloseTo(5, 5);
+    expect(field(buffer, 0, 'y')).toBeCloseTo(10, 5);
+  });
+
+  it('maps content shapes to ids and carries their parameter', () => {
+    const circle = layerWith({}, { type: 'shape', shape: 'circle' });
+    expect(field(buildInstances(projectWith(circle), circle, cells(), samples(), channels()), 0, 'p0')).toBe(
+      SHAPE_CIRCLE,
+    );
+
+    const ring = layerWith({ thickness: constant(0.5) }, { type: 'shape', shape: 'ring' });
+    const ringBuffer = buildInstances(projectWith(ring), ring, cells(), samples(), channels());
+    expect(field(ringBuffer, 0, 'p0')).toBe(SHAPE_RING);
+    expect(field(ringBuffer, 0, 'p1')).toBeCloseTo(0.5, 6);
+
+    const defaultRing = layerWith({}, { type: 'shape', shape: 'ring' });
+    expect(
+      field(buildInstances(projectWith(defaultRing), defaultRing, cells(), samples(), channels()), 0, 'p1'),
+    ).toBeCloseTo(0.3, 6);
+
+    const line = layerWith({}, { type: 'shape', shape: 'line' });
+    const lineBuffer = buildInstances(projectWith(line), line, cells(), samples(), channels());
+    expect(field(lineBuffer, 0, 'p0')).toBe(SHAPE_LINE);
+    expect(field(lineBuffer, 0, 'p1')).toBeCloseTo(0.2, 6);
+
+    // Not built yet: falls back to a filled square rather than drawing nothing.
+    const star = layerWith({}, { type: 'shape', shape: 'star' });
+    expect(field(buildInstances(projectWith(star), star, cells(), samples(), channels()), 0, 'p0')).toBe(
+      SHAPE_SQUARE,
+    );
+  });
+
+  it('reuses the buffer when it has room, and reserves the start index', () => {
+    const layer = layerWith({});
+    const first = buildInstances(projectWith(layer), layer, cells(), samples(), channels());
+    const second = buildInstances(projectWith(layer), layer, cells(), samples(), channels(), first);
+    expect(second).toBe(first);
+
+    // Room for the background record plus the cells: no reallocation.
+    const roomy = createInstanceBuffer(8);
+    const reserved = buildInstances(projectWith(layer), layer, cells(), samples(), channels(), roomy, {
+      startIndex: 1,
+    });
+    expect(reserved).toBe(roomy);
+    expect(reserved.count).toBe(5);
+    // Instance 0 is left for the background; the cells start at 1.
+    expect(field(reserved, 1, 'x')).toBe(5);
+  });
+
+  it('writes the canvas background as one record', () => {
+    const project = projectWith(layerWith({}), { r: 0.1, g: 0.2, b: 0.3, a: 1 });
+    const data = new Float32Array(2 * INSTANCE_STRIDE);
+    expect(writeBackground(project, data)).toBe(true);
+    expect(data[INSTANCE_FIELD.x]).toBe(project.canvas.width / 2);
+    expect(data[INSTANCE_FIELD.sy]).toBe(project.canvas.height);
+    expect(data[INSTANCE_FIELD.r]).toBeCloseTo(0.1, 6);
+    expect(data[INSTANCE_FIELD.p0]).toBe(SHAPE_SQUARE);
+
+    const transparent = projectWith(layerWith({}), 'transparent');
+    expect(writeBackground(transparent, data)).toBe(false);
+  });
+});
+
+/** `map(channel, 0, 1, 0, 1)` — the shape the inspector writes for a threshold. */
+function mapExpr(id: string): import('../document/types').Expr {
+  return {
+    op: 'call',
+    fn: 'map',
+    args: [
+      { op: 'channel', id: id as never },
+      { op: 'num', value: 0 },
+      { op: 'num', value: 1 },
+      { op: 'num', value: 0 },
+      { op: 'num', value: 1 },
+    ],
+  };
+}

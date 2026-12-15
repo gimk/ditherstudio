@@ -26,6 +26,16 @@ export const SHAPE_ATTRIB = {
   strokeColor: 5,
   /** p0 — shape id. */
   shape: 6,
+  /** p1 — the shape's one spare parameter (ring thickness, line thickness). */
+  param: 7,
+} as const;
+
+/** Shape ids, mirroring `src/core/instances/types.ts`. */
+export const SHAPE_ID = {
+  square: 0,
+  circle: 1,
+  ring: 2,
+  line: 3,
 } as const;
 
 export const SHAPE_UNIFORM = {
@@ -50,6 +60,7 @@ layout(location = 3) in vec4 aColor;
 layout(location = 4) in float aStroke;
 layout(location = 5) in vec3 aStrokeColor;
 layout(location = 6) in float aShape;
+layout(location = 7) in float aParam;
 
 uniform mat3 uView;
 
@@ -59,6 +70,7 @@ out vec4 vColor;
 out vec3 vStrokeColor;
 out float vStroke;
 flat out float vShape;
+flat out float vParam;
 
 void main() {
   vec2 halfSize = max(abs(aSize) * 0.5, vec2(1e-5));
@@ -77,6 +89,7 @@ void main() {
   vStrokeColor = aStrokeColor;
   vStroke = max(aStroke, 0.0);
   vShape = aShape;
+  vParam = aParam;
 
   gl_Position = vec4((uView * world).xy, 0.0, 1.0);
 }
@@ -91,6 +104,7 @@ in vec4 vColor;
 in vec3 vStrokeColor;
 in float vStroke;
 flat in float vShape;
+flat in float vParam;
 
 out vec4 outColor;
 
@@ -105,10 +119,35 @@ float sdCircle(vec2 p, float radius) {
   return length(p) - radius;
 }
 
+// p0 = 2: ring. p1 is the band thickness as a fraction of the outer radius, so
+// p1 = 0.3 leaves the band 30% of the radius and a hole of 70% of it.
+float sdRing(vec2 p, float radius, float thickness) {
+  float t = clamp(thickness, 0.0, 1.0);
+  float band = max(radius * t, 1e-5);
+  return abs(length(p) - (radius - band * 0.5)) - band * 0.5;
+}
+
+// p0 = 3: line, a bar along the cell's x axis. p1 is its thickness as a fraction
+// of the cell height, so the length still follows the cell width.
+float sdLine(vec2 p, vec2 halfSize, float thickness) {
+  float t = clamp(thickness, 0.0, 1.0);
+  float halfHeight = max(halfSize.y * t, 1e-5);
+  return sdBox(p, vec2(halfSize.x, halfHeight));
+}
+
+// The signed distance of the instance's shape at p.
+float shapeDistance(vec2 p, vec2 halfSize, float shape, float param) {
+  float radius = min(halfSize.x, halfSize.y);
+  if (shape < 0.5) return sdBox(p, halfSize);
+  if (shape < 1.5) return sdCircle(p, radius);
+  if (shape < 2.5) return sdRing(p, radius, param);
+  if (shape < 3.5) return sdLine(p, halfSize, param);
+  // An id the shader does not know: a square rather than nothing at all.
+  return sdBox(p, halfSize);
+}
+
 void main() {
-  float d = vShape < 0.5
-    ? sdBox(vLocal, vHalfSize)
-    : sdCircle(vLocal, min(vHalfSize.x, vHalfSize.y));
+  float d = shapeDistance(vLocal, vHalfSize, vShape, vParam);
 
   // One pixel of the screen is about fwidth(d) output units, so the edge stays
   // one pixel wide at any zoom.

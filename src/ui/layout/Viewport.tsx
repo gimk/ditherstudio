@@ -4,7 +4,12 @@ import type { InstanceBuffer } from '../../core/instances/types';
 import { Renderer, type Color } from '../../render/renderer';
 import { fitView, panBy, zoomAt, zoomPercent, type View } from '../../render/viewport';
 
-const DEFAULT_BACKGROUND: Color = [0.016, 0.016, 0.02, 1];
+/**
+ * The surround: `--bg-primary` from `terminal.css`, so the area around the
+ * document reads as part of the app rather than as part of the picture. The
+ * document's own background is instance 0, not this clear color.
+ */
+const DEFAULT_BACKGROUND: Color = [0.039, 0.039, 0.039, 1];
 /** Crisp text-free output does not need more than 2× on a retina panel, and 3× costs fill rate. */
 const MAX_DEVICE_PIXEL_RATIO = 2;
 const WHEEL_ZOOM_SPEED = 0.0015;
@@ -16,7 +21,16 @@ export interface ViewportProps {
   /** Content size in output units. */
   contentWidth: number;
   contentHeight: number;
+  /** The area around the canvas. Not the document background. */
   background?: Color;
+  /** No source yet: no instances, and the hint instead. */
+  empty?: boolean;
+  /** Hint shown while `empty`. */
+  emptyHint?: string;
+  /** A stage of the engine refused to run; the last good frame stays visible. */
+  banner?: string | null;
+  /** Bottom-left readout: cells and per-stage timings. */
+  status?: string | null;
 }
 
 /**
@@ -28,6 +42,10 @@ export const Viewport: React.FC<ViewportProps> = ({
   contentWidth,
   contentHeight,
   background = DEFAULT_BACKGROUND,
+  empty = false,
+  emptyHint,
+  banner = null,
+  status = null,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -190,9 +208,31 @@ export const Viewport: React.FC<ViewportProps> = ({
     fitRef.current();
   }, [contentWidth, contentHeight]);
 
+  // The first image: fit it once, even when the canvas size did not change.
+  const wasEmpty = useRef(empty);
+  useEffect(() => {
+    if (wasEmpty.current && !empty) fitRef.current();
+    wasEmpty.current = empty;
+  }, [empty]);
+
   return (
     <div className="rework-viewport">
       <canvas ref={canvasRef} className="rework-viewport-canvas" />
+
+      {empty && !error && (
+        <div className="rework-viewport-empty" role="status">
+          {emptyHint ?? 'Drop an image, paste, or use Load image'}
+        </div>
+      )}
+
+      {banner && (
+        <div className="rework-viewport-banner" role="alert">
+          {banner}
+        </div>
+      )}
+
+      {status && !empty && <div className="rework-viewport-status">{status}</div>}
+
       {error ? (
         <div className="rework-viewport-error" role="alert">
           {error}

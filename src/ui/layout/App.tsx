@@ -1,20 +1,83 @@
-import React, { useMemo } from 'react';
+/**
+ * The shell: one document store, one viewport, one inspector (§7.3, §13).
+ *
+ * Everything that is neither the document nor a control lives here:
+ * - the store is created once and handed down through `AppStoreProvider` and
+ *   `DocumentStoreProvider`, so every panel reads the same document;
+ * - the project is saved to localStorage, debounced, and restored on start;
+ * - undo/redo come from the keyboard;
+ * - a pasted image becomes the source, the same way a dropped one does.
+ */
 
-import { makeDemoInstances } from '../../render/demo';
-import { Viewport } from './Viewport';
+import React, { useEffect, useRef } from 'react';
 
-/** Phase 0 test pattern: 320 × 320 cells of 4 output units = 1280 × 1280. */
-const DEMO_COLS = 320;
-const DEMO_ROWS = 320;
-const DEMO_CELL = 4;
-const CONTENT_WIDTH = DEMO_COLS * DEMO_CELL;
-const CONTENT_HEIGHT = DEMO_ROWS * DEMO_CELL;
-const VIEWPORT_BACKGROUND: [number, number, number, number] = [0.016, 0.016, 0.02, 1];
+import { DocumentStoreProvider } from '../store/documentStore';
+import {
+  AppStoreProvider,
+  createAppStore,
+  installHistoryShortcuts,
+  startPersistence,
+  useAppStore,
+  type AppStore,
+} from '../store/appStore';
+import { loadSourceFile, restoreSourceInfo } from '../store/source';
+import { useDocumentSlice } from '../inspector/layerEdit';
+import { ViewportArea } from './ViewportArea';
+import { Inspector } from '../inspector/Inspector';
 
-/** Minimal rework shell: header, viewport, inspector. */
-export const App: React.FC = () => {
-  // 102 400 instances: a real load for the instanced draw, not a toy.
-  const instances = useMemo(() => makeDemoInstances(DEMO_COLS, DEMO_ROWS, DEMO_CELL), []);
+/** The image first in the clipboard, if there is one. */
+function imageFromClipboard(data: DataTransfer | null): File | null {
+  if (!data) return null;
+  const files = data.files;
+  if (files && files.length > 0) {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      if (file.type.startsWith('image/')) return file;
+    }
+  }
+  const items = data.items;
+  if (!items) return null;
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+    const file = item.getAsFile();
+    if (file) return file;
+  }
+  return null;
+}
+
+const Shell: React.FC = () => {
+  const app = useAppStore();
+  const assetId = useDocumentSlice((project) => project.source.assetId);
+
+  // Save the project as it changes, and flush anything waiting on unload.
+  useEffect(() => startPersistence(app.document), [app]);
+
+  // Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Ctrl+Y.
+  useEffect(() => installHistoryShortcuts(app.document, window), [app]);
+
+  // Re-read the size of a restored source. The document keeps the asset id; the
+  // natural size is UI state (§7.3).
+  useEffect(() => {
+    void restoreSourceInfo(app, assetId);
+  }, [app, assetId]);
+
+  // Paste an image anywhere outside a text field.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      const file = imageFromClipboard(event.clipboardData);
+      if (!file) return;
+      event.preventDefault();
+      void loadSourceFile(app, file).catch(() => {
+        // The message is in UI state already.
+      });
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [app]);
 
   return (
     <div className="app-container">
@@ -23,15 +86,27 @@ export const App: React.FC = () => {
       </header>
       <div className="rework-body">
         <main className="rework-main">
-          <Viewport
-            instances={instances}
-            contentWidth={CONTENT_WIDTH}
-            contentHeight={CONTENT_HEIGHT}
-            background={VIEWPORT_BACKGROUND}
-          />
+          <ViewportArea />
         </main>
-        <aside className="rework-inspector">Inspector</aside>
+        <aside className="rework-inspector">
+          <Inspector />
+        </aside>
       </div>
     </div>
+  );
+};
+
+export const App: React.FC = () => {
+  // One store for the life of the page, including across StrictMode's double mount.
+  const storeRef = useRef<AppStore | null>(null);
+  if (storeRef.current === null) storeRef.current = createAppStore();
+  const store = storeRef.current;
+
+  return (
+    <AppStoreProvider store={store}>
+      <DocumentStoreProvider store={store.document}>
+        <Shell />
+      </DocumentStoreProvider>
+    </AppStoreProvider>
   );
 };

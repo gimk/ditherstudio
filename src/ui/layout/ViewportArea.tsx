@@ -1,0 +1,165 @@
+/**
+ * The viewport area: the WebGL view plus everything that acts *over* it — the
+ * drop zone and the crop editor.
+ *
+ * This is also where the engine meets the UI: `useEngine` subscribes to the
+ * document, the worker draws, and the frame it hands back goes straight into the
+ * viewport. Nothing here holds a copy of the document.
+ */
+
+import React, { useRef, useState } from 'react';
+import { ImagePlus } from 'lucide-react';
+
+import type { Color } from '../../render/renderer';
+import type { FrameTimings } from '../../engine/pipeline';
+import type { NormalizedRect } from '../../core/document/types';
+import { useAppStore, useUiState } from '../store/appStore';
+import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
+import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
+import { CropEditor } from './CropEditor';
+import { Viewport } from './Viewport';
+import { useEngine } from './useEngine';
+
+/**
+ * The surround around the document, from `terminal.css` (`--bg-primary`). The
+ * document's own background is drawn by the engine as instance 0, so the clear
+ * color no longer depends on the project.
+ */
+const SURROUND: Color = [0.039, 0.039, 0.039, 1];
+
+const EMPTY_HINT = 'Drop an image, paste, or use Load image';
+
+/** "102 400" — a plain space every three digits, as the status line reads. */
+function groupCount(value: number): string {
+  return String(Math.max(0, Math.round(value))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/**
+ * The status line: how many cells, and what each stage of the last frame cost.
+ *
+ * A stage that did not run reads 0 ms, which is what makes a property edit
+ * visibly different from a grid edit (§3): the same cells, and `sample 0 ms`.
+ */
+export function statusLine(cellCount: number, timings: FrameTimings | null): string | null {
+  if (!timings) return null;
+  const stages = [
+    ['image', timings.image],
+    ['grid', timings.grid],
+    ['sample', timings.sample],
+    ['bind', timings.bind],
+  ] as const;
+  const parts = [`${groupCount(cellCount)} cells`];
+  for (const [label, ms] of stages) parts.push(`${label} ${Math.round(ms)} ms`);
+  return parts.join(' · ');
+}
+
+export const ViewportArea: React.FC = () => {
+  const app = useAppStore();
+  const update = useUpdateProject();
+  const engine = useEngine();
+
+  const assetId = useDocumentSlice((project) => project.source.assetId);
+  const crop = useDocumentSlice((project) => project.source.crop);
+  const canvasWidth = useDocumentSlice((project) => project.canvas.width);
+  const canvasHeight = useDocumentSlice((project) => project.canvas.height);
+
+  const source = useUiState((state) => state.source);
+  const cropEditing = useUiState((state) => state.cropEditing);
+  const dropping = useUiState((state) => state.dropping);
+
+  const [dropError, setDropError] = useState<string | null>(null);
+  const depth = useRef(0);
+
+  const setDropping = (value: boolean): void =>
+    app.ui.update((state) => (state.dropping === value ? state : { ...state, dropping: value }));
+
+  const onDrop = (event: React.DragEvent): void => {
+    event.preventDefault();
+    depth.current = 0;
+    setDropping(false);
+    setDropError(null);
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    void loadSourceFile(app, file).catch((cause: unknown) => {
+      setDropError(cause instanceof Error ? cause.message : String(cause));
+    });
+  };
+
+  const applyCrop = (rect: NormalizedRect): void => {
+    const natural = source ?? { width: 0, height: 0 };
+    const isFull = rect.x === 0 && rect.y === 0 && rect.w === 1 && rect.h === 1;
+    update((project) => {
+      const next = { ...project, source: { ...project.source } };
+      if (isFull) delete next.source.crop;
+      else next.source.crop = rect;
+      const aspect =
+        natural.width > 0 && natural.height > 0
+          ? croppedAspect(isFull ? undefined : rect, natural)
+          : project.canvas.width / project.canvas.height;
+      return { ...project, source: next.source, canvas: { ...project.canvas, ...canvasForAspect(aspect) } };
+    });
+    app.ui.update((state) => ({ ...state, cropEditing: false }));
+  };
+
+  const resetCrop = (): void => {
+    update((project) => {
+      const next = { ...project, source: { ...project.source } };
+      delete next.source.crop;
+      const aspect =
+        source && source.width > 0 ? source.width / source.height : project.canvas.width / project.canvas.height;
+      return { ...project, source: next.source, canvas: { ...project.canvas, ...canvasForAspect(aspect) } };
+    });
+  };
+
+  const hasSource = assetId !== '';
+
+  return (
+    <div
+      className={`rework-viewport-wrap${dropping ? ' is-dropping' : ''}`}
+      onDragEnter={(event) => {
+        event.preventDefault();
+        depth.current += 1;
+        setDropping(true);
+      }}
+      onDragOver={(event) => {
+        // Without this the browser refuses the drop and opens the file instead.
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={() => {
+        depth.current = Math.max(0, depth.current - 1);
+        if (depth.current === 0) setDropping(false);
+      }}
+      onDrop={onDrop}
+    >
+      <Viewport
+        instances={engine.instances}
+        contentWidth={canvasWidth}
+        contentHeight={canvasHeight}
+        background={SURROUND}
+        empty={!hasSource}
+        emptyHint={EMPTY_HINT}
+        banner={dropError ?? engine.error}
+        status={hasSource ? statusLine(engine.cellCount, engine.timings) : null}
+      />
+
+      {dropping && (
+        <div className="rework-drop">
+          <ImagePlus size={28} />
+          <span>Drop an image to use it as the source</span>
+        </div>
+      )}
+
+      {cropEditing && assetId && (
+        <CropEditor
+          assetId={assetId}
+          natural={source}
+          initial={crop}
+          onApply={applyCrop}
+          onReset={resetCrop}
+          onCancel={() => app.ui.update((state) => ({ ...state, cropEditing: false }))}
+        />
+      )}
+    </div>
+  );
+};

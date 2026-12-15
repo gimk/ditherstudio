@@ -62,11 +62,26 @@ export const INSTANCE_BYTE_OFFSET = {
 /** Size of one instance record in bytes. */
 export const INSTANCE_BYTE_STRIDE = INSTANCE_STRIDE * 4;
 
-/** Shape ids carried in `p0`. Only these two exist in Phase 0. */
+/**
+ * Shape ids carried in `p0`, and the meaning of `p1` for each.
+ *
+ * | id | shape  | `p1`                                        |
+ * |----|--------|---------------------------------------------|
+ * | 0  | square | unused                                      |
+ * | 1  | circle | unused                                      |
+ * | 2  | ring   | thickness, a fraction of the outer radius    |
+ * | 3  | line   | thickness, a fraction of `sy`                |
+ */
 export const SHAPE_SQUARE = 0;
 export const SHAPE_CIRCLE = 1;
+export const SHAPE_RING = 2;
+export const SHAPE_LINE = 3;
 
-export type ShapeId = typeof SHAPE_SQUARE | typeof SHAPE_CIRCLE;
+export type ShapeId =
+  | typeof SHAPE_SQUARE
+  | typeof SHAPE_CIRCLE
+  | typeof SHAPE_RING
+  | typeof SHAPE_LINE;
 
 export interface InstanceBuffer {
   /** Number of valid instances. */
