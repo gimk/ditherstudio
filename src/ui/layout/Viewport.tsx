@@ -1,0 +1,207 @@
+import React, { useEffect, useRef, useState } from 'react';
+
+import type { InstanceBuffer } from '../../core/instances/types';
+import { Renderer, type Color } from '../../render/renderer';
+import { fitView, panBy, zoomAt, zoomPercent, type View } from '../../render/viewport';
+
+const DEFAULT_BACKGROUND: Color = [0.016, 0.016, 0.02, 1];
+/** Crisp text-free output does not need more than 2× on a retina panel, and 3× costs fill rate. */
+const MAX_DEVICE_PIXEL_RATIO = 2;
+const WHEEL_ZOOM_SPEED = 0.0015;
+/** Pinch arrives as a wheel event with ctrlKey and much smaller deltas. */
+const PINCH_ZOOM_SPEED = 0.01;
+
+export interface ViewportProps {
+  instances: InstanceBuffer;
+  /** Content size in output units. */
+  contentWidth: number;
+  contentHeight: number;
+  background?: Color;
+}
+
+/**
+ * The canvas view: pan, zoom, fit. It owns the renderer and the view, nothing else.
+ * Instances arrive as a flat buffer, so a layer update never rebuilds the component.
+ */
+export const Viewport: React.FC<ViewportProps> = ({
+  instances,
+  contentWidth,
+  contentHeight,
+  background = DEFAULT_BACKGROUND,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<Renderer | null>(null);
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const contentRef = useRef({ width: contentWidth, height: contentHeight });
+  const viewRef = useRef<View>(fitView(contentWidth, contentHeight, 1, 1));
+  const fitRef = useRef<() => void>(() => {});
+  const fittedRef = useRef(false);
+
+  const [zoomText, setZoomText] = useState('100%');
+  const [error, setError] = useState<string | null>(null);
+
+  // The canvas, the renderer and the input handlers live for the whole mount.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let renderer: Renderer;
+    try {
+      renderer = new Renderer(canvas);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return;
+    }
+    rendererRef.current = renderer;
+
+    const updateZoomText = () => {
+      const size = sizeRef.current;
+      const content = contentRef.current;
+      if (size.width <= 0 || size.height <= 0) return;
+      const percent = zoomPercent(viewRef.current, content.width, content.height, size.width, size.height);
+      setZoomText(`${percent}%`);
+    };
+
+    const applyView = (next: View) => {
+      viewRef.current = next;
+      renderer.setView(next);
+      updateZoomText();
+    };
+
+    const fit = () => {
+      const size = sizeRef.current;
+      const content = contentRef.current;
+      if (size.width <= 0 || size.height <= 0) return;
+      if (content.width <= 0 || content.height <= 0) return;
+      applyView(fitView(content.width, content.height, size.width, size.height));
+    };
+    fitRef.current = fit;
+
+    const measure = () => {
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width || canvas.clientWidth;
+      const height = rect.height || canvas.clientHeight;
+      if (width <= 0 || height <= 0) return;
+
+      const dpr = Math.min(MAX_DEVICE_PIXEL_RATIO, window.devicePixelRatio || 1);
+      sizeRef.current = { width, height };
+      renderer.resize(width, height, dpr);
+
+      // First real size: show all the content, once.
+      if (!fittedRef.current) {
+        fittedRef.current = true;
+        fit();
+      }
+      updateZoomText();
+    };
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    measure();
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+
+      const size = sizeRef.current;
+      if (size.width <= 0 || size.height <= 0) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
+      const speed = event.ctrlKey ? PINCH_ZOOM_SPEED : WHEEL_ZOOM_SPEED;
+      const factor = Math.exp(-event.deltaY * unit * speed);
+      if (!Number.isFinite(factor) || factor <= 0) return;
+
+      applyView(zoomAt(viewRef.current, x, y, factor, size.width, size.height));
+    };
+
+    let dragPointer: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      dragPointer = event.pointerId;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add('is-panning');
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragPointer !== event.pointerId) return;
+
+      const dx = event.clientX - lastX;
+      const dy = event.clientY - lastY;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      if (dx === 0 && dy === 0) return;
+
+      applyView(panBy(viewRef.current, dx, dy));
+    };
+
+    const endDrag = (event: PointerEvent) => {
+      if (dragPointer !== event.pointerId) return;
+      dragPointer = null;
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      canvas.classList.remove('is-panning');
+    };
+
+    const onDoubleClick = () => fit();
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('dblclick', onDoubleClick);
+
+    return () => {
+      observer.disconnect();
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', endDrag);
+      canvas.removeEventListener('pointercancel', endDrag);
+      canvas.removeEventListener('dblclick', onDoubleClick);
+      canvas.classList.remove('is-panning');
+      renderer.dispose();
+      rendererRef.current = null;
+      fitRef.current = () => {};
+    };
+  }, []);
+
+  // Instances: the engine hands a new buffer, the renderer reuses its GPU copy.
+  useEffect(() => {
+    rendererRef.current?.setInstances(instances);
+  }, [instances]);
+
+  useEffect(() => {
+    rendererRef.current?.setBackground(background);
+  }, [background]);
+
+  // New content size: refit, so the whole output stays visible.
+  useEffect(() => {
+    contentRef.current = { width: contentWidth, height: contentHeight };
+    fitRef.current();
+  }, [contentWidth, contentHeight]);
+
+  return (
+    <div className="rework-viewport">
+      <canvas ref={canvasRef} className="rework-viewport-canvas" />
+      {error ? (
+        <div className="rework-viewport-error" role="alert">
+          {error}
+        </div>
+      ) : (
+        <div className="rework-viewport-zoom" aria-live="off">
+          {zoomText}
+        </div>
+      )}
+    </div>
+  );
+};
