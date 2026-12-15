@@ -859,6 +859,16 @@ a new content type works on every grid, with every link. The looks named under
 - Draw order modes, inner blend modes, stroke, more shapes, gradient and palette links.
 - Recipe gallery with the looks from the table at the top.
 
+### Phase 5b — UI pass: usability and discoverability
+- A design pass over the whole inspector once every building block exists, so the UI
+  changes only one time: information hierarchy, progressive disclosure (simple first,
+  depth on demand), labels and help text in plain language, empty states, onboarding
+  for a first image, keyboard access.
+- Discoverability: show what can be linked, what a channel or step does (preview on
+  hover), and what each recipe changes.
+- **Milestone:** a first-time user loads an image, picks a look, and changes it in a
+  meaningful way without reading documentation.
+
 ### Phase 6 — Export
 - PNG tiled export, SVG export, project file / bundle, share links.
 
