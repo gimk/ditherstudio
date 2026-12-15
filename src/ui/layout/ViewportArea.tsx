@@ -18,6 +18,7 @@ import { useAppStore, useUiState } from '../store/appStore';
 import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
 import { CropEditor } from './CropEditor';
+import { useEngineOverlay } from './engineContext';
 import { Viewport } from './Viewport';
 import { useEngine } from './useEngine';
 import { useGlyphAtlas } from './useGlyphAtlas';
@@ -82,6 +83,16 @@ export const ViewportArea: React.FC = () => {
   // `ready` false holds the last frame while the atlas builds: a glyph layer with
   // no tiles would paint an empty canvas, which reads as a flash.
   const engine = useEngine(glyphInput, { ready: glyphs.ready });
+
+  /**
+   * The heat map the link editor asked for, if any (`engineContext`).
+   *
+   * It is drawn **instead of** the frame, not on top of it: it is a grey ramp of
+   * every drawn cell, and the frame's own colours would make it unreadable. The
+   * status line still describes the frame underneath, which is what the user
+   * goes back to.
+   */
+  const overlay = useEngineOverlay();
 
   const assetId = useDocumentSlice((project) => project.source.assetId);
   const crop = useDocumentSlice((project) => project.source.crop);
@@ -158,7 +169,8 @@ export const ViewportArea: React.FC = () => {
       onDrop={onDrop}
     >
       <Viewport
-        instances={engine.instances}
+        instances={overlay ?? engine.instances}
+        preview={overlay !== null}
         glyphAtlas={glyphs.atlas}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}

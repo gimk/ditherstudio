@@ -24,7 +24,7 @@ import { colorToHex, hexToColor } from './colorHex';
 import type { Color } from '../../core/document/types';
 
 /** Props that close the open coalesce run. Spread them on the row element. */
-function useGestureEnd(): {
+export function useGestureEnd(): {
   onPointerUp: () => void;
   onPointerCancel: () => void;
   onBlur: () => void;

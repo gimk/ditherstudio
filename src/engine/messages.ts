@@ -8,6 +8,7 @@
 
 import type { Project } from '../core/document/types';
 import type { FrameTimings } from './pipeline';
+import type { InspectRequest, InspectResult } from './inspectTypes';
 
 /**
  * The glyph atlas the instances stage reads (§4.6).
@@ -42,7 +43,13 @@ export type WorkerRequest =
   | { type: 'setProject'; project: Project; requestId: number }
   | ({ type: 'setGlyphs' } & GlyphInput)
   /** The atlas is gone (content changed, or the fonts are still loading). */
-  | { type: 'setGlyphs'; key: null };
+  | { type: 'setGlyphs'; key: null }
+  /**
+   * Summarise these expressions on the cells of the current frame, and publish a
+   * heat map if `heatmapIndex` names one (`inspectTypes.ts`). Runs between
+   * frames, on the stages already cached: nothing is re-sampled.
+   */
+  | { type: 'inspect'; request: InspectRequest };
 
 /** One published frame. `instances` is transferred. */
 export interface FrameMessage {
@@ -79,5 +86,32 @@ export interface ErrorMessage {
   message: string;
 }
 
+/**
+ * The answer to one `inspect`, one entry per requested expression.
+ *
+ * `summaries[i]` is null where that expression failed and `errors[i]` says why;
+ * the two are never both set. Latest wins on the main thread, like a frame.
+ */
+export interface InspectMessage {
+  type: 'inspectResult';
+  result: InspectResult;
+}
+
+/**
+ * The heat map of an inspected expression, as an instance buffer to draw
+ * **instead of** the frame: one square per drawn cell, and a dark grey canvas
+ * block at index 0.
+ *
+ * `instances` null means "there is no overlay any more": the viewport goes back
+ * to the frame. Sent for every inspect — with the request's own id — so the main
+ * thread can drop one that a newer request replaced.
+ */
+export interface OverlayMessage {
+  type: 'overlay';
+  requestId: number;
+  instances: Float32Array | null;
+  count: number;
+}
+
 /** Worker → main thread. */
-export type WorkerResponse = FrameMessage | HistogramMessage | ErrorMessage;
+export type WorkerResponse = FrameMessage | HistogramMessage | ErrorMessage | InspectMessage | OverlayMessage;

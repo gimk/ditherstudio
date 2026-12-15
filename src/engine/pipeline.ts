@@ -37,8 +37,10 @@ import { emptyCells, type CellBuffer } from '../core/grid/types';
 import { buildGrid } from '../core/grid/buildGrid';
 import { backgroundInstanceCount, buildInstances, writeBackground } from '../core/instances/build';
 import { createInstanceBuffer, type InstanceBuffer } from '../core/instances/types';
-import { dependencies, exprKey } from '../core/expr/evaluate';
+import { createEvalCache, dependencies, evaluate, exprKey, type EvalContext, type Field } from '../core/expr/evaluate';
 import type { GlyphInput } from './messages';
+import { buildOverlay, describeError, drawnCellIndices, summarizeField, type OverlayFrame } from './inspect';
+import type { FieldSummary, InspectRequest, InspectResult } from './inspectTypes';
 import { workingTransform } from '../core/pipeline';
 import type { CellSamples } from '../core/sampling/sample';
 import { sampleCells } from '../core/sampling/sample';
@@ -157,16 +159,21 @@ const yieldToQueue = makeYield();
  *   instance, and with only the ids, editing a channel's formula would not
  *   rebuild anything.
  *
- * Only reachable channels are listed, so an unrelated one is invisible here.
+ * Only reachable channels are listed, so an unrelated one is invisible here. The
+ * same goes for knobs: `knobs` collects the ids the properties read, and the
+ * bind key carries the **values of those ids only**, so dragging a knob nothing
+ * reads cannot cost a rebuild (§6 "Knobs": a knob drag must never re-sample).
  */
 export function expressionKeyInputs(layer: Layer, derived: DerivedChannel[]): unknown {
   const perProperty: Record<string, unknown> = {};
   const exprs: Expr[] = [];
+  const knobIds = new Set<string>();
 
   for (const [id, value] of Object.entries(layer.props)) {
     if (!value || value.kind !== 'link') continue;
     exprs.push(value.expr);
     const reads = dependencies(value.expr, derived);
+    for (const knob of reads.knobs) knobIds.add(knob);
     perProperty[id] = {
       channels: [...reads.channels],
       derived: [...reads.derived],
@@ -175,7 +182,10 @@ export function expressionKeyInputs(layer: Layer, derived: DerivedChannel[]): un
     };
   }
 
-  if (layer.order.by === 'value') exprs.push(layer.order.expr);
+  if (layer.order.by === 'value') {
+    exprs.push(layer.order.expr);
+    for (const knob of dependencies(layer.order.expr, derived).knobs) knobIds.add(knob);
+  }
 
   const bodies: Record<string, string> = {};
   for (const expr of exprs) {
@@ -185,7 +195,26 @@ export function expressionKeyInputs(layer: Layer, derived: DerivedChannel[]): un
     }
   }
 
-  return { props: perProperty, channels: bodies };
+  return { props: perProperty, channels: bodies, knobs: [...knobIds].sort() };
+}
+
+/**
+ * The values of the knobs the layer reads, by id, for the bind key.
+ *
+ * A knob a property does not read is not here, so a drag on an unrelated slider
+ * leaves the key — and the frame — alone. A read knob the project does not
+ * define stays absent, which is what `evaluate` reports as `unknown knob`.
+ */
+export function readKnobValues(project: Project, reads: unknown): Record<string, number> {
+  const ids = (reads as { knobs?: unknown }).knobs;
+  const values: Record<string, number> = {};
+  if (!Array.isArray(ids)) return values;
+  for (const id of ids) {
+    if (typeof id !== 'string') continue;
+    const knob = project.knobs.find((candidate) => candidate.id === id);
+    if (knob && Number.isFinite(knob.value)) values[id] = knob.value;
+  }
+  return values;
 }
 
 export class Engine {
@@ -225,6 +254,19 @@ export class Engine {
   private instances: InstanceBuffer = createInstanceBuffer(0);
   private bindKey = '';
 
+  /**
+   * The last document the engine ran, kept for `inspect`: a link preview must
+   * read the same knobs and derived channels the frame on screen used.
+   */
+  private project: Project | null = null;
+
+  /**
+   * Index of the layer whose stages are cached. The v1 UI has one layer (§7.1),
+   * so this is 0; it exists so an inspection for another layer says so instead of
+   * answering with the wrong cells.
+   */
+  readonly layerIndex = 0;
+
   /** The glyph atlas, or null while there is none (§4.6). */
   private glyphKey: string | null = null;
   private glyphOrder: Int32Array | null = null;
@@ -263,6 +305,7 @@ export class Engine {
   /** Forget everything: a new document usually means a new source too. */
   reset(): void {
     this.image = null;
+    this.project = null;
     this.working = null;
     this.workingKey = '';
     this.cells = emptyCells();
@@ -349,6 +392,7 @@ export class Engine {
     timings.adjust = 0;
     timings.sample = 0;
     timings.bind = 0;
+    this.project = project;
 
     const canvasW = Math.max(1, project.canvas.width);
     const canvasH = Math.max(1, project.canvas.height);
@@ -478,16 +522,21 @@ export class Engine {
     // Everything here is what the bind stage reads: the layer's properties and
     // content, the knobs they may reference, and the canvas background, which is
     // instance 0.
+    const reads = expressionKeyInputs(layer, project.channels);
     const bindKey = key({
       channels: this.channelsKey,
       props: layer.props,
       // What the properties read (§5.2 step 5): the channels and derived
       // channels they depend on, and the bodies of those derived channels. An
       // edit to an unrelated channel therefore does not rebuild the instances.
-      reads: expressionKeyInputs(layer, project.channels),
+      reads,
       content: layer.content,
       glyphs: this.glyphKey,
-      knobs: project.knobs,
+      // The **values of the knobs those properties read** (§6 "Knobs"), not the
+      // whole knob list: a drag on a slider nothing uses must not rebuild a
+      // frame, and the slider a recipe exposes is exactly the case that has to
+      // stay interactive.
+      knobs: readKnobValues(project, reads),
       order: layer.order,
       blend: layer.innerBlend,
       opacity: layer.opacity,
@@ -524,4 +573,99 @@ export class Engine {
       cellCount: this.cells.count,
     };
   }
+
+  /**
+   * Summarise a link's intermediate expressions on the cells already in hand
+   * (`inspectTypes.ts`, §6 "Each card shows a mini histogram").
+   *
+   * **No stage runs.** The cells, the samples and the channel store are the
+   * ones the last `update` left, so an inspection costs the evaluation of the
+   * expressions and nothing else — no re-sample, no re-grid, no adjust. That is
+   * what makes it safe to call on a hover.
+   *
+   * **One evaluation cache for the whole request.** The chain editor sends a
+   * link's prefixes in order — the source, then the source with step one, and so
+   * on — and those literally contain one another, so with a shared cache each
+   * prefix pays only for the steps nobody before it computed.
+   *
+   * Answers per expression: a `FieldSummary` over the drawn cells, or a
+   * plain-language error. The overlay frame (the heat map) is built from the
+   * expression `heatmapIndex` names, if that one succeeded.
+   */
+  inspect(request: InspectRequest): InspectAnswer {
+    const exprs = Array.isArray(request.exprs) ? request.exprs : [];
+    const requestId = request.requestId;
+
+    const refuse = (message: string): InspectAnswer => ({
+      result: {
+        requestId,
+        summaries: exprs.map(() => null),
+        errors: exprs.map(() => message),
+      },
+      overlay: null,
+    });
+
+    const project = this.project;
+    const samples = this.samples;
+    const channels = this.channels;
+    if (!project || !samples || !channels || this.cells.count === 0) {
+      return refuse(NO_IMAGE);
+    }
+    if (request.layerIndex !== this.layerIndex) {
+      return refuse(`Layer ${request.layerIndex + 1} is not drawn yet.`);
+    }
+
+    const knobs: Record<string, number> = {};
+    for (const knob of project.knobs) knobs[knob.id] = knob.value;
+
+    const ctx: EvalContext = {
+      channels,
+      count: this.cells.count,
+      knobs,
+      cells: this.cells,
+      derived: project.channels,
+      cache: createEvalCache(),
+    };
+
+    // The drawn cells do not depend on which expression is inspected, so the
+    // walk is done once for the whole request.
+    const drawn = drawnCellIndices(samples);
+    const summaries: (FieldSummary | null)[] = [];
+    const errors: (string | null)[] = [];
+    let heatField: Field | null = null;
+    let heatSummary: FieldSummary | null = null;
+
+    for (let index = 0; index < exprs.length; index += 1) {
+      try {
+        const field = evaluate(exprs[index], ctx);
+        const summary = summarizeField(field, drawn);
+        summaries.push(summary);
+        errors.push(null);
+        if (index === request.heatmapIndex) {
+          heatField = field;
+          heatSummary = summary;
+        }
+      } catch (error) {
+        summaries.push(null);
+        errors.push(describeError(error));
+      }
+    }
+
+    const overlay =
+      heatField && heatSummary && drawn.length > 0
+        ? buildOverlay(project, this.cells, heatField, drawn, heatSummary)
+        : null;
+
+    return { result: { requestId, summaries, errors }, overlay };
+  }
 }
+
+/** What `Engine.inspect` answers: the summaries, and the heat map if asked. */
+export interface InspectAnswer {
+  result: InspectResult;
+  /** `null` when nothing was asked for, or when the heat-map expression failed. */
+  overlay: OverlayFrame | null;
+}
+
+/** The plan's wording for "there is nothing to inspect yet" (§5.3). */
+const NO_IMAGE = 'No image yet';

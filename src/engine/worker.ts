@@ -20,6 +20,7 @@ import { Engine } from './pipeline';
 import type { WorkerRequest, WorkerResponse } from './messages';
 import { INSTANCE_STRIDE } from '../core/instances/types';
 import type { Project } from '../core/document/types';
+import type { InspectRequest, InspectResult } from './inspectTypes';
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
@@ -44,6 +45,17 @@ let rerun = false;
  * input histogram, so a slider drag must not resend the same 1 kB 60 times.
  */
 let histogramToken: string | null = null;
+
+/**
+ * The last inspection asked for, so a document change can re-compute its heat
+ * map (`inspectTypes.ts`).
+ *
+ * An overlay is derived from the frame, and the frame is what a project edit
+ * replaces: without this, a heat map would keep showing the cells of a picture
+ * that is no longer on screen. Only an inspection that asked for an overlay is
+ * kept — the summaries are read once by the caller and are not refreshed.
+ */
+let lastInspect: InspectRequest | null = null;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -79,6 +91,43 @@ function readPixels(bitmap: ImageBitmap): { data: Uint8ClampedArray; width: numb
   context.drawImage(bitmap, 0, 0);
   const image = context.getImageData(0, 0, width, height);
   return { data: image.data, width, height };
+}
+
+/**
+ * Send a heat map, or its removal.
+ *
+ * The payload is copied to its exact length and transferred, the same way a
+ * frame is: the engine keeps its own buffer, and nothing is cloned twice.
+ */
+function publishOverlay(requestId: number, overlay: { data: Float32Array; count: number } | null): void {
+  if (!overlay || overlay.count <= 0) {
+    scope.postMessage({ type: 'overlay', requestId, instances: null, count: 0 });
+    return;
+  }
+  const instances = overlay.data.slice(0, overlay.count * INSTANCE_STRIDE);
+  scope.postMessage({ type: 'overlay', requestId, instances, count: overlay.count }, [instances.buffer]);
+}
+
+/** The summaries of one inspection, on the stages already cached. */
+function inspect(request: InspectRequest): void {
+  const answer = engine.inspect(request);
+  const result: InspectResult = answer.result;
+  scope.postMessage({ type: 'inspectResult', result });
+  publishOverlay(request.requestId, answer.overlay);
+}
+
+/**
+ * Rebuild the overlay of the last inspection against the frame just published.
+ *
+ * The request id is the same one, so the main thread treats it as a refresh
+ * rather than as a newer answer: nothing else about the inspection changed.
+ */
+function refreshOverlay(): void {
+  const request = lastInspect;
+  if (!request || request.heatmapIndex === null) return;
+  // The summaries are not resent: they were read when the user asked, and an
+  // overlay refresh is about the cells, not about the distribution.
+  publishOverlay(request.requestId, engine.inspect(request).overlay);
 }
 
 async function run(): Promise<void> {
@@ -119,6 +168,8 @@ async function run(): Promise<void> {
           [instances.buffer],
         );
         publishHistogram();
+        // A new frame is new cells: an active heat map describes the old ones.
+        refreshOverlay();
       } catch (error) {
         // An unimplemented preset or function lands here and the worker survives.
         publishError(requestId, error);
@@ -161,6 +212,20 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
         : { key: message.key, order: message.order, emptyTiles: message.emptyTiles },
     );
     void run();
+    return;
+  }
+
+  if (message.type === 'inspect') {
+    // Latest wins for free: an inspection is synchronous, so a newer request is
+    // only handled once this one has answered.
+    lastInspect = message.request.heatmapIndex === null ? null : message.request;
+    try {
+      inspect(message.request);
+    } catch (error) {
+      // An inspection must never take the worker down with it.
+      publishError(latestRequest, error);
+      publishOverlay(message.request.requestId, null);
+    }
     return;
   }
 

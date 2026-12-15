@@ -175,7 +175,14 @@ export type Expr =
       /** Disabled steps pass their first argument through unchanged. */
       disabled?: boolean;
     }
-  | { op: 'binary'; operator: BinaryOperator; a: Expr; b: Expr }
+  | {
+      op: 'binary';
+      operator: BinaryOperator;
+      a: Expr;
+      b: Expr;
+      /** A disabled step passes `a` through unchanged, as a disabled call does. */
+      disabled?: boolean;
+    }
   | { op: 'if'; cond: Expr; then: Expr; else: Expr };
 
 /* -------------------------------------------------------------------------- */

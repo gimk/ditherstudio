@@ -343,7 +343,14 @@ export function normalizeExpr(input: unknown): Expr | null {
       const a = normalizeExpr(input.a);
       const b = normalizeExpr(input.b);
       if (!a || !b) return null;
-      return { op: 'binary', operator: input.operator as (typeof BINARY_OPERATORS)[number], a, b };
+      const out: Expr = {
+        op: 'binary',
+        operator: input.operator as (typeof BINARY_OPERATORS)[number],
+        a,
+        b,
+      };
+      if (typeof input.disabled === 'boolean') out.disabled = input.disabled;
+      return out;
     }
     case 'if': {
       const cond = normalizeExpr(input.cond);

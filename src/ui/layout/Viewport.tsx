@@ -37,6 +37,12 @@ export interface ViewportProps {
   banner?: string | null;
   /** Bottom-left readout: cells and per-stage timings. */
   status?: string | null;
+  /**
+   * True while the instances on screen are a preview (a link's heat map) rather
+   * than the frame. The chip says so, because a grey ramp is easy to mistake for
+   * a broken render.
+   */
+  preview?: boolean;
 }
 
 /**
@@ -53,6 +59,7 @@ export const Viewport: React.FC<ViewportProps> = ({
   emptyHint,
   banner = null,
   status = null,
+  preview = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -242,6 +249,12 @@ export const Viewport: React.FC<ViewportProps> = ({
       {banner && (
         <div className="rework-viewport-banner" role="alert">
           {banner}
+        </div>
+      )}
+
+      {preview && (
+        <div className="rework-viewport-preview" role="status">
+          Preview
         </div>
       )}
 

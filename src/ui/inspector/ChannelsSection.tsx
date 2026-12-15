@@ -1,20 +1,15 @@
 /**
- * "Your channels" (§4.5): the derived channels of the project.
+ * "Your channels" (§4.5, §6): the derived channels of the project.
  *
  * A derived channel is a named formula defined once and reused in as many links as
- * you like — and it is where "dither in the sampling stage" lives, because a
- * `dither` on a channel is computed once and can drive glyph choice on one layer
- * and size on another. Each entry is edited in the Level 1 form: a source, an
- * invert and a quantize stage, with no output range, because the stored value is
- * `Q(SRC)` — a 0–1 number, not a property in its own units.
+ * you like. Each entry is edited with the same chain & formula editor as a link
+ * (target 'derived', no output card).
  *
- * Uses point at a channel by **id**, so renaming is safe. A delete is the only
- * destructive action here, so it warns when links read the channel and, on
- * confirm, inlines the definition into them (derivedChannels.ts, `deleteChannel`):
- * the picture does not change, the link just carries the formula itself.
+ * Uses point at a channel by **id**, so renaming is safe. Deleting a channel in
+ * use confirms and inlines its definition into links (`deleteChannel`).
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
@@ -28,30 +23,17 @@ import {
   sanitizeChannelName,
   uniqueChannelName,
 } from '../../core/expr/derivedChannels';
-import {
-  readChain,
-  sourceLabel,
-  writeChain,
-  type LinkSource,
-  type SourceChain,
-} from '../../core/expr/links';
 import { Hint, RowShell } from './controlKit';
 import { useDocumentSlice, useUpdateProject } from './layerEdit';
-import { LinkSourcePicker } from './LinkSourcePicker';
-import { QuantizeRow, clampLevels } from './QuantizeControl';
+import { ChainEditor } from './links/ChainEditor';
+import { useOpenEditor, type WriteOpts } from './links/chainContext';
+import { LinkSummary } from './links/LinkSummary';
+import type { NameLookup } from './links/linkModel';
 
 /* -------------------------------------------------------------------------- */
 /* Name field                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/**
- * A name field that commits on blur or Enter.
- *
- * Sanitizing on every keystroke would eat the space in "Ink mix" before the user
- * gets to the "mix", so the text stays as typed while the field has focus and the
- * stored name is `sanitizeChannelName`d, made unique, and written once. An empty
- * field falls back to the name the channel already had.
- */
 const NameField: React.FC<{
   channel: DerivedChannel;
   channels: readonly DerivedChannel[];
@@ -59,7 +41,6 @@ const NameField: React.FC<{
 }> = ({ channel, channels, onRename }) => {
   const [text, setText] = useState(channel.name);
 
-  // An undo, a delete or an import can change the stored name under the field.
   useEffect(() => setText(channel.name), [channel.name]);
 
   const commit = (): void => {
@@ -88,13 +69,6 @@ const NameField: React.FC<{
   );
 };
 
-/**
- * Levels a new channel-stage starts at when nothing else says otherwise. A
- * channel is not tied to a set, so it cannot take the item count the way the
- * `choice` row does; eight is the posterize depth the old dither defaulted to.
- */
-const DEFAULT_CHANNEL_LEVELS = clampLevels(8);
-
 /* -------------------------------------------------------------------------- */
 /* One channel                                                                */
 /* -------------------------------------------------------------------------- */
@@ -102,26 +76,18 @@ const DEFAULT_CHANNEL_LEVELS = clampLevels(8);
 const ChannelEntry: React.FC<{
   channel: DerivedChannel;
   channels: DerivedChannel[];
+  names: NameLookup;
   uses: number;
   onRename: (name: string) => void;
-  onWriteExpr: (expr: Expr) => void;
+  onWriteExpr: (expr: Expr, opts?: WriteOpts) => void;
   onDelete: () => void;
-}> = ({ channel, channels, uses, onRename, onWriteExpr, onDelete }) => {
-  const [pickerOpen, setPickerOpen] = useState(false);
+}> = ({ channel, channels, names, uses, onRename, onWriteExpr, onDelete }) => {
+  const { openKey, setOpenKey } = useOpenEditor();
   const [confirming, setConfirming] = useState(false);
 
-  const chain: SourceChain | null = readChain(channel.expr);
-  const blocked = cycleIds(channels, channel.id);
-
-  const writeChainPart = (update: (current: SourceChain) => SourceChain): void => {
-    const base: SourceChain = chain ?? { source: { channel: 'brightness' }, invert: false };
-    onWriteExpr(writeChain(update(base)));
-  };
-
-  const onPick = (source: LinkSource): void => {
-    writeChainPart((current) => ({ ...current, source }));
-    setPickerOpen(false);
-  };
+  const editorKey = `channel:${channel.id}`;
+  const expanded = openKey === editorKey;
+  const blocked = useMemo(() => [...cycleIds(channels, channel.id)], [channels, channel.id]);
 
   return (
     <div className="rework-channel">
@@ -152,6 +118,7 @@ const ChannelEntry: React.FC<{
               title="Delete the channel and put its formula into the links that read it"
               onClick={() => {
                 setConfirming(false);
+                if (expanded) setOpenKey(null);
                 onDelete();
               }}
             >
@@ -161,57 +128,23 @@ const ChannelEntry: React.FC<{
         </div>
       )}
 
-      {!chain && (
-        <Hint tone="warn">
-          This channel holds a formula the simple editor cannot read. Picking a source replaces it.
-        </Hint>
-      )}
-
-      <RowShell
-        label="Source"
-        right={
-          <div className="btn-group">
-            <button
-              type="button"
-              className="btn btn-sm rework-source-btn"
-              title="Change the source"
-              onClick={() => setPickerOpen((open) => !open)}
-            >
-              {chain ? sourceLabel(chain.source, channels) : 'formula'}
-            </button>
-          </div>
-        }
-      >
-        <span className="rework-note">{chain && chain.invert ? 'inverted' : 'value'}</span>
+      <RowShell label="Chain">
+        <LinkSummary
+          expr={channel.expr}
+          names={names}
+          expanded={expanded}
+          onToggle={() => setOpenKey(expanded ? null : editorKey)}
+        />
       </RowShell>
 
-      <RowShell label="Invert">
-        <button
-          type="button"
-          className={`btn btn-sm${chain?.invert ? ' active' : ''}`}
-          aria-pressed={chain?.invert === true}
-          title="Read the source backwards (1 − value)"
-          onClick={() => writeChainPart((current) => ({ ...current, invert: !current.invert }))}
-        >
-          {chain?.invert ? 'ON' : 'OFF'}
-        </button>
-      </RowShell>
-
-      <QuantizeRow
-        quantize={chain?.quantize}
-        defaultLevels={DEFAULT_CHANNEL_LEVELS}
-        onChange={(next) => writeChainPart((current) => ({ ...current, quantize: next }))}
-      />
-
-      {pickerOpen && (
-        <LinkSourcePicker
-          prop={`${channel.name}`}
-          colorAllowed={false}
-          current={chain?.source ?? null}
-          channels={channels}
-          excludeIds={blocked}
-          onPick={onPick}
-          onClose={() => setPickerOpen(false)}
+      {expanded && (
+        <ChainEditor
+          target="derived"
+          expr={channel.expr}
+          spec={null}
+          excludeDerivedIds={blocked}
+          onCommit={onWriteExpr}
+          onClose={() => setOpenKey(null)}
         />
       )}
     </div>
@@ -223,23 +156,27 @@ const ChannelEntry: React.FC<{
 /* -------------------------------------------------------------------------- */
 
 export const ChannelsSection: React.FC = () => {
-  const channels = useDocumentSlice((project) => project.channels);
   const project = useDocumentSlice((document) => document);
+  const channels = project.channels;
+  const knobs = project.knobs;
+  const names: NameLookup = useMemo(() => ({ derived: channels, knobs }), [channels, knobs]);
   const update = useUpdateProject();
+  const { setOpenKey } = useOpenEditor();
 
   const addChannel = (): void => {
+    const id = newId();
     update((current) => ({
       ...current,
       channels: [
         ...current.channels,
         {
-          id: newId(),
+          id,
           name: nextChannelName(current.channels),
-          // A new channel starts at the channel every project has (§4.5).
           expr: { op: 'channel', id: 'brightness' } as Expr,
         },
       ],
     }));
+    setOpenKey(`channel:${id}`);
   };
 
   return (
@@ -262,6 +199,7 @@ export const ChannelsSection: React.FC = () => {
           key={channel.id}
           channel={channel}
           channels={channels}
+          names={names}
           uses={channelUses(project, channel.id).length}
           onRename={(name) =>
             update((current) => ({
@@ -271,13 +209,17 @@ export const ChannelsSection: React.FC = () => {
               ),
             }))
           }
-          onWriteExpr={(expr) =>
-            update((current) => ({
-              ...current,
-              channels: current.channels.map((entry) =>
-                entry.id === channel.id ? { ...entry, expr } : entry,
-              ),
-            }))
+          onWriteExpr={(expr, opts) =>
+            update(
+              (current) => ({
+                ...current,
+                knobs: opts?.knob ? [...current.knobs, opts.knob] : current.knobs,
+                channels: current.channels.map((entry) =>
+                  entry.id === channel.id ? { ...entry, expr } : entry,
+                ),
+              }),
+              opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : undefined,
+            )
           }
           onDelete={() => update((current) => deleteChannel(current, channel.id))}
         />

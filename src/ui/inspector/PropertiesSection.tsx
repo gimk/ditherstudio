@@ -1,46 +1,27 @@
 /**
- * Properties section (§4.6, §4.7) — the drawable properties Phase 2 exposes:
- * choice (for set content), size, color, rotation, opacity.
+ * Properties section (§4.6, §4.7, §6) — choice (for set content), size, color,
+ * rotation, opacity.
  *
- * Each row is a constant *or* a Level 1 link. The link half is a compact editor:
- * the source name (click to change), an invert toggle, the output range or the two
- * gradient colours, the quantize stage (steps / dither, §5.1), and an unlink button.
- * Anything that is not exactly a Level 1 shape shows as "Custom formula" and is
- * left alone (§6, round-trip rule): the formula editor is Phase 3, and rewriting
- * what the user wrote would lose it.
- *
- * `choice` only appears when the content is a set — glyphs now, shapes and images
- * later — because "which one" is meaningless for a single primitive.
+ * A constant row has its control and a link button (Level 1). A linked row shows
+ * a one-line summary of its chain; clicking the summary opens the inline chain and
+ * formula editor (Level 2 & 3). Only one link editor is open at a time.
  */
 
-import React, { useState } from 'react';
-import { Link2, Unlink } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Link2 } from 'lucide-react';
 
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
-import { DeferredColorInput, NumberInput } from '../widgets/controlPrimitives';
-import { splitGlyphs } from '../../render/atlas/segment';
-import type { Color, DerivedChannel, Expr, PropertyId, PropValue } from '../../core/document/types';
-import {
-  WHITE,
-  isDirectColorLink,
-  isGradientLink,
-  isNumberLink,
-  linkSource,
-  makeLink,
-  readLink,
-  setGradient,
-  setInvert,
-  setQuantize,
-  setRange,
-  setSource,
-  sourceLabel,
-  type LinkSource,
-} from '../../core/expr/links';
-import { RowShell, SliderRow, ColorRow, Hint } from './controlKit';
-import { colorToHex, hexToColor } from './colorHex';
-import { useDocumentSlice, useLayer, useUpdateLayer } from './layerEdit';
-import { LinkSourcePicker } from './LinkSourcePicker';
-import { QuantizeRow, clampLevels } from './QuantizeControl';
+import type { Color, Expr, PropertyId, PropValue } from '../../core/document/types';
+import { defaultChainFor, fromChain } from '../../core/expr/chain';
+import type { ChainSource } from '../../core/expr/chainTypes';
+import { WHITE } from '../../core/expr/links';
+import { ColorRow, Hint, SliderRow } from './controlKit';
+import { useDocumentSlice, useLayer, useUpdateLayer, useUpdateProject } from './layerEdit';
+import { ChainEditor } from './links/ChainEditor';
+import { useOpenEditor, type WriteOpts } from './links/chainContext';
+import { LinkSummary } from './links/LinkSummary';
+import type { NameLookup, OutputSpec } from './links/linkModel';
+import { SourcePicker } from './links/SourcePicker';
 
 interface PropDef {
   prop: PropertyId;
@@ -140,93 +121,71 @@ const LinkButton: React.FC<{ title: string; onClick: () => void }> = ({ title, o
   </button>
 );
 
-const UnlinkButton: React.FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => (
-  <button type="button" className="btn btn-sm rework-icon-btn" title={title} onClick={onClick}>
-    <Unlink size={12} />
-  </button>
-);
-
-/** Two colour swatches, for a gradient link. */
-const GradientRow: React.FC<{
-  from: Color;
-  to: Color;
-  onChange: (from: Color, to: Color) => void;
-}> = ({ from, to, onChange }) => {
-  const right = (
-    <div className="rework-gradient">
-      <DeferredColorInput
-        value={colorToHex(from)}
-        showHexField={false}
-        title="Colour at channel 0"
-        onChange={(hex) => onChange(hexToColor(hex, from.a), to)}
-      />
-      <DeferredColorInput
-        value={colorToHex(to)}
-        showHexField={false}
-        title="Colour at channel 1"
-        onChange={(hex) => onChange(from, hexToColor(hex, to.a))}
-      />
-    </div>
-  );
-  return <RowShell label="Gradient" right={right} />;
-};
-
 const PropertyRow: React.FC<{
   def: PropDef;
-  channels: DerivedChannel[];
-  /** Levels a new quantize stage starts at: the item count of the set. */
-  defaultLevels: number;
-  /** The row label, which depends on the content type. */
+  names: NameLookup;
   label: string;
-}> = ({ def, channels, defaultLevels, label }) => {
+}> = ({ def, names, label }) => {
   const layer = useLayer();
-  const update = useUpdateLayer();
+  const updateLayer = useUpdateLayer();
+  const updateProject = useUpdateProject();
+  const { openKey, setOpenKey } = useOpenEditor();
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  const editorKey = `prop:${def.prop}`;
+  const expanded = openKey === editorKey;
 
   const value: PropValue | undefined = layer.props[def.prop];
   const expr: Expr | null = value && value.kind === 'link' ? value.expr : null;
-  const link = expr ? readLink(expr) : null;
-  const currentSource: LinkSource | null = !link
-    ? null
-    : isDirectColorLink(link)
-      ? { channel: 'color' }
-      : linkSource(link);
 
-  const writeProp = (next: PropValue | undefined, coalesceKey?: string): void => {
-    update(
-      (current) => {
-        const props = { ...current.props };
-        if (next === undefined) delete props[def.prop];
-        else props[def.prop] = next;
-        return { ...current, props };
-      },
+  const spec: OutputSpec | null = useMemo(
+    () =>
+      def.kind === 'number'
+        ? {
+            label,
+            unit: def.unit,
+            min: def.linkMin,
+            max: def.linkMax,
+            step: def.step,
+            knobMin: def.min,
+            knobMax: def.max,
+          }
+        : null,
+    [def, label],
+  );
+
+  const setConstant = (next: number | Color, coalesceKey?: string): void => {
+    updateLayer(
+      (current) => ({
+        ...current,
+        props: { ...current.props, [def.prop]: { kind: 'const', value: next } },
+      }),
       coalesceKey ? { coalesceKey } : undefined,
     );
   };
 
-  const setConstant = (next: number | Color, coalesceKey?: string): void =>
-    writeProp({ kind: 'const', value: next }, coalesceKey);
-
-  const setLinkExpr = (next: Expr | null, coalesceKey?: string): void =>
-    writeProp(next === null ? undefined : { kind: 'link', expr: next }, coalesceKey);
-
-  const onPick = (source: LinkSource): void => {
-    setLinkExpr(expr ? setSource(expr, source) : makeLink(def.prop, source));
-    setPickerOpen(false);
+  const commitLink = (next: Expr | null, opts?: WriteOpts): void => {
+    updateProject(
+      (project) => ({
+        ...project,
+        knobs: opts?.knob ? [...project.knobs, opts.knob] : project.knobs,
+        layers: project.layers.map((entry, index) => {
+          if (index !== 0) return entry;
+          const props = { ...entry.props };
+          if (next === null) delete props[def.prop];
+          else props[def.prop] = { kind: 'link', expr: next };
+          return { ...entry, props };
+        }),
+      }),
+      opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : undefined,
+    );
   };
 
-  const picker = pickerOpen ? (
-    <LinkSourcePicker
-      prop={label.toLowerCase()}
-      colorAllowed={def.kind === 'color'}
-      current={currentSource}
-      channels={channels}
-      onPick={onPick}
-      onClose={() => setPickerOpen(false)}
-    />
-  ) : null;
+  const onPickSource = (source: ChainSource): void => {
+    setPickerOpen(false);
+    commitLink(fromChain(defaultChainFor(def.prop, source)));
+  };
 
-  /* ---------------------------------------------------------------- constant */
   if (!expr) {
     const constant = value && value.kind === 'const' ? value.value : DEFAULT_CONST[def.prop];
     const linkButton = (
@@ -258,114 +217,47 @@ const PropertyRow: React.FC<{
             onChange={(next) => setConstant(next, `prop.${def.prop}`)}
           />
         )}
-        {picker}
+        {pickerOpen && (
+          <SourcePicker
+            title={`Link ${label.toLowerCase()} to`}
+            colorAllowed={def.kind === 'color'}
+            derived={names.derived}
+            knobs={names.knobs}
+            excludeDerivedIds={[]}
+            onPick={onPickSource}
+            onClose={() => setPickerOpen(false)}
+          />
+        )}
       </div>
     );
   }
-
-  /* ---------------------------------------------------------------- custom */
-  if (!link) {
-    return (
-      <div className="rework-prop">
-        <RowShell
-          label={label}
-          right={<UnlinkButton title="Back to a constant" onClick={() => setLinkExpr(null)} />}
-        >
-          <span className="rework-note">Custom formula</span>
-        </RowShell>
-        <Hint>This row holds a formula the simple editor cannot read. Unlink to replace it.</Hint>
-      </div>
-    );
-  }
-
-  const invertToggle = !isDirectColorLink(link) ? (
-    <RowShell label="Invert">
-      <button
-        type="button"
-        className={`btn btn-sm${link.invert ? ' active' : ''}`}
-        aria-pressed={link.invert}
-        title="Read the channel backwards (1 − value)"
-        onClick={() => setLinkExpr(setInvert(expr, !link.invert))}
-      >
-        {link.invert ? 'ON' : 'OFF'}
-      </button>
-    </RowShell>
-  ) : null;
-
-  const quantizeRow = !isDirectColorLink(link) ? (
-    <QuantizeRow
-      quantize={link.quantize}
-      defaultLevels={defaultLevels}
-      onChange={(next, coalesceKey) => setLinkExpr(setQuantize(expr, next), coalesceKey)}
-    />
-  ) : null;
 
   return (
     <div className="rework-prop">
-      <RowShell
-        label={label}
-        right={
-          <div className="btn-group">
-            <button
-              type="button"
-              className="btn btn-sm rework-source-btn"
-              title="Change the source"
-              onClick={() => setPickerOpen((open) => !open)}
-            >
-              {currentSource ? sourceLabel(currentSource, channels) : 'source'}
-            </button>
-            <UnlinkButton title="Back to a constant" onClick={() => setLinkExpr(null)} />
-          </div>
-        }
-      >
-        <span className="rework-note">{isDirectColorLink(link) ? 'direct' : 'linked'}</span>
-      </RowShell>
-
-      {isDirectColorLink(link) && (
-        <Hint>The cell colour drives the shape colour directly, with no gradient.</Hint>
+      {/* Linked: the label on its own line, the summary at full width under it. */}
+      <div className="control-row rework-row rl-linked-row">
+        <span className="control-label">{label}</span>
+        <LinkSummary
+          expr={expr}
+          names={names}
+          unit={def.unit}
+          expanded={expanded}
+          onToggle={() => setOpenKey(expanded ? null : editorKey)}
+        />
+      </div>
+      {expanded && (
+        <ChainEditor
+          target={def.prop}
+          expr={expr}
+          spec={spec}
+          onCommit={(nextExpr, opts) => commitLink(nextExpr, opts)}
+          onUnlink={() => {
+            if (expanded) setOpenKey(null);
+            commitLink(null);
+          }}
+          onClose={() => setOpenKey(null)}
+        />
       )}
-
-      {isGradientLink(link) && (
-        <>
-          {invertToggle}
-          <GradientRow
-            from={link.gradient[0]}
-            to={link.gradient[1]}
-            onChange={(from, to) => setLinkExpr(setGradient(expr, from, to))}
-          />
-          {quantizeRow}
-        </>
-      )}
-
-      {isNumberLink(link) && (
-        <>
-          {invertToggle}
-          <RowShell label="Range">
-            <div className="rework-range">
-              <NumberInput
-                value={link.outLo}
-                min={def.linkMin}
-                max={def.linkMax}
-                step={def.step}
-                onChange={(outLo) => setLinkExpr(setRange(expr, outLo, link.outHi), `link.${def.prop}.lo`)}
-              />
-              <span className="rework-range-arrow">→</span>
-              <NumberInput
-                value={link.outHi}
-                min={def.linkMin}
-                max={def.linkMax}
-                step={def.step}
-                onChange={(outHi) => setLinkExpr(setRange(expr, link.outLo, outHi), `link.${def.prop}.hi`)}
-              />
-              {def.unit && <span className="rework-unit">{def.unit}</span>}
-            </div>
-          </RowShell>
-          {quantizeRow}
-        </>
-      )}
-
-      {picker}
-      <Hint>{def.hint}</Hint>
     </div>
   );
 };
@@ -377,18 +269,10 @@ function isSetContent(content: { type: string }): boolean {
 
 export const PropertiesSection: React.FC = () => {
   const layer = useLayer();
-  const channels = useDocumentSlice((project) => project.channels);
+  const derived = useDocumentSlice((project) => project.channels);
+  const knobs = useDocumentSlice((project) => project.knobs);
+  const names: NameLookup = useMemo(() => ({ derived, knobs }), [derived, knobs]);
   const content = layer.content;
-
-  // The levels a quantize starts at: one tone per item of the set, so "one dither
-  // level per glyph" is the default and it follows the charset.
-  const itemCount =
-    content.type === 'glyphs'
-      ? splitGlyphs(content.chars).length
-      : content.type === 'shapeSet'
-        ? content.shapes.length
-        : 0;
-  const defaultLevels = clampLevels(itemCount > 0 ? itemCount : 8);
 
   const shown = DEFS.filter((def) => !def.needsSet || isSetContent(content));
 
@@ -403,14 +287,13 @@ export const PropertiesSection: React.FC = () => {
         <PropertyRow
           key={def.prop}
           def={def}
-          channels={channels}
-          defaultLevels={defaultLevels}
+          names={names}
           label={def.setLabel && content.type === 'glyphs' ? def.setLabel : def.label}
         />
       ))}
       <Hint>
-        A linked row reads one source and maps it to the property. Invert flips the source first,
-        quantize groups it into steps, and the range sets what 0 and 1 become.
+        Click a link summary to open its chain of steps or formula. Hover any card to preview its
+        values on the canvas.
       </Hint>
     </CollapsibleSection>
   );

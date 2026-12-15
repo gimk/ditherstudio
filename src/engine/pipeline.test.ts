@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DerivedChannel, Expr, Layer, PropValue } from '../core/document/types';
 import { createDefaultProject } from '../core/document/defaults';
-import { expressionKeyInputs } from './pipeline';
+import { expressionKeyInputs, readKnobValues } from './pipeline';
 
 /** The key's own serialisation: sorted keys, like the engine's `key()`. */
 function serialized(value: unknown): string {
@@ -78,6 +78,17 @@ describe('expressionKeyInputs', () => {
     expect(plain.props.color.spatial).toBe(false);
   });
 
+  it('names the knobs the properties read, wherever they are named', () => {
+    const layer = layerWithColor({
+      op: 'call',
+      fn: 'contrast',
+      args: [{ op: 'channel', id: 'brightness' }],
+      params: { amount: { op: 'knob', id: 'punch' } },
+    });
+    const reads = expressionKeyInputs(layer, []) as { knobs: string[] };
+    expect(reads.knobs).toEqual(['punch']);
+  });
+
   it('has nothing to say about a constant property', () => {
     const project = createDefaultProject();
     const constant: Layer = {
@@ -90,5 +101,44 @@ describe('expressionKeyInputs', () => {
     };
     expect(reads.props.color).toBeUndefined();
     expect(Object.keys(reads.channels)).toEqual([]);
+  });
+});
+
+describe('readKnobValues', () => {
+  const project = {
+    ...createDefaultProject(),
+    knobs: [
+      { id: 'punch', name: 'Punch', value: 0.6, min: 0, max: 1 },
+      { id: 'unused', name: 'Unused', value: 0.2, min: 0, max: 1 },
+    ],
+  };
+
+  it('carries the value of every knob the expressions read', () => {
+    expect(readKnobValues(project, { knobs: ['punch'] })).toEqual({ punch: 0.6 });
+  });
+
+  it('leaves out a knob nothing reads, so a drag on it cannot rebuild a frame', () => {
+    // The engine's bind key holds this object: a knob here is a rebuild, and one
+    // that is not is a drag that costs nothing.
+    const before = readKnobValues(project, { knobs: ['punch'] });
+    const dragged = {
+      ...project,
+      knobs: [
+        { id: 'punch', name: 'Punch', value: 0.6, min: 0, max: 1 },
+        { id: 'unused', name: 'Unused', value: 0.9, min: 0, max: 1 },
+      ],
+    };
+    expect(readKnobValues(dragged, { knobs: ['punch'] })).toEqual(before);
+    // The knob the link does read changes the key, which is the point.
+    const used = {
+      ...project,
+      knobs: [{ id: 'punch', name: 'Punch', value: 0.7, min: 0, max: 1 }],
+    };
+    expect(readKnobValues(used, { knobs: ['punch'] })).not.toEqual(before);
+  });
+
+  it('stays silent about a knob the document does not define', () => {
+    expect(readKnobValues(project, { knobs: ['gone'] })).toEqual({});
+    expect(readKnobValues(project, {})).toEqual({});
   });
 });

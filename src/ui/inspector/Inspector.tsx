@@ -11,6 +11,8 @@ import React from 'react';
 import { AccordionProvider } from '../widgets/CollapsibleSection';
 import { useUiState } from '../store/appStore';
 import { RecipeBar } from './RecipeBar';
+import { KnobsSection } from './KnobsSection';
+import { OpenEditorProvider } from './links/chainContext';
 import { SourceSection } from './SourceSection';
 import { AdjustSection } from './AdjustSection';
 import { CanvasSection } from './CanvasSection';
@@ -30,17 +32,20 @@ export const Inspector: React.FC = () => {
           {message}
         </p>
       )}
-      <AccordionProvider autoCollapse={false}>
-        <RecipeBar />
-        <SourceSection />
-        <AdjustSection />
-        <CanvasSection />
-        <GridSection />
-        <SamplingSection />
-        <ContentSection />
-        <PropertiesSection />
-        <ChannelsSection />
-      </AccordionProvider>
+      <OpenEditorProvider>
+        <AccordionProvider autoCollapse={false}>
+          <KnobsSection />
+          <RecipeBar />
+          <SourceSection />
+          <AdjustSection />
+          <CanvasSection />
+          <GridSection />
+          <SamplingSection />
+          <ContentSection />
+          <PropertiesSection />
+          <ChannelsSection />
+        </AccordionProvider>
+      </OpenEditorProvider>
     </div>
   );
 };

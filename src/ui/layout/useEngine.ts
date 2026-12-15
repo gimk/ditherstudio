@@ -4,8 +4,9 @@
  * the worker, pushes instance buffers to the renderer. Not React." — this file is
  * the thin React seam around it, and nothing more).
  *
- * - one worker for the life of the component (StrictMode's second mount gets a
- *   fresh one; the first is disposed);
+ * - the worker comes from `engineContext` (one for the app, so the link editor's
+ *   inspections run on the cells the viewport is showing); this hook subscribes
+ *   to it and never owns it;
  * - the source is sent when `source.assetId` changes, as a **copy**: the asset
  *   store caches its `ImageBitmap` and the worker takes ownership of what it is
  *   given, so handing over the cached one would detach it;
@@ -20,10 +21,11 @@ import { useEffect, useRef, useState } from 'react';
 
 import { loadImage } from '../../assets/assetStore';
 import type { FrameTimings } from '../../engine/pipeline';
-import { createEngineClient, type EngineFrame } from '../../engine/engineClient';
+import type { EngineFrame } from '../../engine/engineClient';
 import type { GlyphInput } from '../../engine/messages';
 import type { InstanceBuffer } from '../../core/instances/types';
 import { useAppStore } from '../store/appStore';
+import { useEngineClient } from './engineContext';
 
 export interface EngineOptions {
   /**
@@ -95,6 +97,7 @@ export function useEngine(
   options: EngineOptions = {},
 ): EngineState {
   const { document: store, ui } = useAppStore();
+  const client = useEngineClient();
   const [state, setState] = useState<EngineState>(emptyState);
 
   /** The newest atlas a render produced, for the worker to be given on mount. */
@@ -113,7 +116,7 @@ export function useEngine(
   const syncRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const client = createEngineClient();
+    if (!client) return undefined;
     let disposed = false;
 
     // The asset whose pixels the worker holds, and the one being decoded.
@@ -235,9 +238,9 @@ export function useEngine(
       unsubscribeFrame();
       unsubscribeError();
       unsubscribeHistogram();
-      client.dispose();
+      // The client outlives this hook: `EngineProvider` disposes it.
     };
-  }, [store]);
+  }, [client, store]);
 
   // A new atlas, without a document change: the bytes changed, so the frame
   // has to be rebuilt even though the project is identical.

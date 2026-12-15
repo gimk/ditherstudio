@@ -4,6 +4,8 @@
  * Everything that is neither the document nor a control lives here:
  * - the store is created once and handed down through `AppStoreProvider` and
  *   `DocumentStoreProvider`, so every panel reads the same document;
+ * - one engine client for the whole app (`EngineProvider`), so the inspector can
+ *   inspect the same cells the viewport draws;
  * - the project is saved to localStorage, debounced, and restored on start;
  * - undo/redo come from the keyboard;
  * - a pasted image becomes the source, the same way a dropped one does.
@@ -22,6 +24,7 @@ import {
 } from '../store/appStore';
 import { loadSourceFile, restoreSourceInfo } from '../store/source';
 import { useDocumentSlice } from '../inspector/layerEdit';
+import { EngineProvider } from './engineContext';
 import { ViewportArea } from './ViewportArea';
 import { Inspector } from '../inspector/Inspector';
 
@@ -105,7 +108,9 @@ export const App: React.FC = () => {
   return (
     <AppStoreProvider store={store}>
       <DocumentStoreProvider store={store.document}>
-        <Shell />
+        <EngineProvider>
+          <Shell />
+        </EngineProvider>
       </DocumentStoreProvider>
     </AppStoreProvider>
   );

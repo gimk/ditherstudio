@@ -28,11 +28,18 @@
  * channel two properties read is evaluated once and a cycle is reported instead
  * of recursing.
  *
+ * **A step's parameters are numbers or knobs.** Any numeric parameter may be
+ * `{ op: 'knob', id }` instead of a number (chainTypes.ts, §6 "Knobs"), and it
+ * then reads `ctx.knobs[id]`; a `knob` argument is an ordinary node and always
+ * has been. A disabled step passes its input through, on `call` and on `binary`
+ * alike, which is what the chain editor's eye toggle stores.
+ *
  * No code generation yet (that is §5.2 step 2, later): every node is a straight
  * typed-array loop, which is fast enough for 100k cells and simple enough to
  * debug.
  */
 
+import { evaluateMonotoneCubicSpline } from '../adjust/curves';
 import type { ChannelStore, ColorField } from '../channels/compute';
 import type { ChannelId, Color, DerivedChannel, Expr } from '../document/types';
 import type { CellBuffer } from '../grid/types';
@@ -292,6 +299,10 @@ function computeBinary(
   ctx: EvalContext,
   cache: EvalCache,
 ): Field {
+  // A disabled combine step passes the chain so far through (§7.1, chainTypes.ts).
+  // Read defensively: the flag is optional and an older saved file has none.
+  if ((expr as { disabled?: boolean }).disabled) return evaluateNode(expr.a, ctx, cache);
+
   const a = asNumbers(evaluateNode(expr.a, ctx, cache));
   const b = asNumbers(evaluateNode(expr.b, ctx, cache));
   const n = ctx.count;
@@ -492,7 +503,7 @@ function computeCall(
     case 'steps': {
       // Pointwise: posterize into `n` levels. No raster, no neighbours.
       const input = num(0);
-      return stepsField(input, numberParam(expr.params, 'n', DEFAULT_STEPS));
+      return stepsField(input, paramNumber(expr.params, 'n', DEFAULT_STEPS, ctx));
     }
 
     case 'dither': {
@@ -503,15 +514,31 @@ function computeCall(
         input,
         ctx.cells,
         algorithmParam(expr.params),
-        numberParam(expr.params, 'levels', DEFAULT_LEVELS),
-        ditherParamsOf(expr.params),
+        paramNumber(expr.params, 'levels', DEFAULT_LEVELS, ctx),
+        ditherParamsOf(expr.params, ctx),
       );
     }
 
     case 'smooth': {
       // Spatial barrier as well: an average over the neighbouring cells.
       const input = num(0);
-      return smoothField(input, ctx.cells, numberParam(expr.params, 'radius', DEFAULT_RADIUS));
+      return smoothField(input, ctx.cells, paramNumber(expr.params, 'radius', DEFAULT_RADIUS, ctx));
+    }
+
+    case 'curve': {
+      // Pointwise: the existing monotone spline, through a 1024-entry LUT.
+      return curveField(num(0), expr.params);
+    }
+
+    case 'contrast': {
+      // Pointwise: an S-curve around mid-grey. `amount` 0 is the identity.
+      const amount = paramNumber(expr.params, 'amount', 0, ctx);
+      return contrastField(num(0), amount);
+    }
+
+    case 'gamma': {
+      // Pointwise: x^(1/g). `g` 1 is the identity, above 1 lightens.
+      return gammaField(num(0), paramNumber(expr.params, 'g', 1, ctx));
     }
 
     case 'gradient':
@@ -565,9 +592,46 @@ const DEFAULT_ALGORITHM: DitherAlgorithm = 'floyd-steinberg';
 /** The ids `applyDitherAlgorithm` knows, for rejecting a stale or misspelt one. */
 const ALGORITHM_IDS = new Set<string>(DITHER_ALGORITHMS.map((algorithm) => algorithm.id));
 
-/** A finite number from `params`, or `fallback` when absent or invalid. */
-function numberParam(params: Record<string, unknown> | undefined, name: string, fallback: number): number {
+/** A knob reference stored where a number belongs (`{ op: 'knob', id }`). */
+interface KnobRef {
+  op: 'knob';
+  id: string;
+}
+
+/** True when a parameter is a knob reference rather than a plain number. */
+export function isKnobRef(value: unknown): value is KnobRef {
+  if (value === null || typeof value !== 'object') return false;
+  const ref = value as { op?: unknown; id?: unknown };
+  return ref.op === 'knob' && typeof ref.id === 'string';
+}
+
+/**
+ * The value of a knob, for a parameter that names one (§6 "Knobs").
+ *
+ * A parameter that references a knob the document does not have is a real
+ * mistake, not a half-written one: it throws, so the error names the knob and
+ * the chain editor can point at the field.
+ */
+function knobValue(id: string, ctx: EvalContext): number {
+  const value = ctx.knobs[id];
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`unknown knob ${id}`);
+  return value;
+}
+
+/**
+ * A finite number from `params`, or `fallback` when absent or invalid.
+ *
+ * A knob reference reads the knob's value for this frame, which is what makes a
+ * slider drag a single bind-stage re-run rather than a document edit.
+ */
+function paramNumber(
+  params: Record<string, unknown> | undefined,
+  name: string,
+  fallback: number,
+  ctx: EvalContext,
+): number {
   const raw = params?.[name];
+  if (isKnobRef(raw)) return knobValue(raw.id, ctx);
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
 }
 
@@ -581,15 +645,20 @@ function algorithmParam(params: Record<string, unknown> | undefined): DitherAlgo
  * The tuning fields of `DitherParams`, read from `params` and type-checked.
  *
  * Absent and invalid are the same thing here: the algorithm's own default. An
- * empty result is `undefined` so the resolver keeps its fast path.
+ * empty result is `undefined` so the resolver keeps its fast path. A knob
+ * reference is resolved like any other numeric parameter.
  */
-function ditherParamsOf(params: Record<string, unknown> | undefined): DitherParams | undefined {
+function ditherParamsOf(
+  params: Record<string, unknown> | undefined,
+  ctx: EvalContext,
+): DitherParams | undefined {
   if (!params) return undefined;
   const out: DitherParams = {};
   const fields = out as Record<string, number | boolean | undefined>;
   for (const name of ['intensity', 'scale', 'angle', 'frequency', 'seed']) {
     const raw = params[name];
-    if (typeof raw === 'number' && Number.isFinite(raw)) fields[name] = raw;
+    if (isKnobRef(raw)) fields[name] = knobValue(raw.id, ctx);
+    else if (typeof raw === 'number' && Number.isFinite(raw)) fields[name] = raw;
   }
   if (typeof params.serpentine === 'boolean') out.serpentine = params.serpentine;
   return Object.keys(out).length > 0 ? out : undefined;
@@ -652,6 +721,146 @@ function computeGradient(
     out.r[i] = lo.color.r + (hi.color.r - lo.color.r) * t;
     out.g[i] = lo.color.g + (hi.color.g - lo.color.g) * t;
     out.b[i] = lo.color.b + (hi.color.b - lo.color.b) * t;
+  }
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Curve, contrast, gamma (§5.1, §6 "steps")                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `curve` resolution: samples of the monotone spline.
+ *
+ * 1024 is what the plan asks for (§5.2, "LUT of 1024"): the tone curve is a
+ * smooth function of a value that is itself continuous, so a 1024-step table is
+ * finer than a cell can show and cheaper than a spline evaluation per cell.
+ */
+const CURVE_LUT_SIZE = 1024;
+
+/** How many curves to keep. The chain editor previews a handful at a time. */
+const CURVE_CACHE_MAX = 16;
+
+/** Built LUTs, keyed by the points they come from. */
+const curveLuts = new Map<string, Float32Array>();
+
+/** The points in `params.points`, type-checked and sorted by x. */
+function readCurvePoints(params: Record<string, unknown> | undefined): [number, number][] {
+  const raw = params?.points;
+  if (!Array.isArray(raw)) return [];
+  const points: [number, number][] = [];
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const x = item[0];
+    const y = item[1];
+    if (typeof x !== 'number' || !Number.isFinite(x)) continue;
+    if (typeof y !== 'number' || !Number.isFinite(y)) continue;
+    points.push([x, y]);
+  }
+  points.sort((a, b) => a[0] - b[0]);
+  return points;
+}
+
+/** The LUT of a curve, built once per distinct point list. */
+function curveLut(points: [number, number][]): Float32Array {
+  const cacheKey = JSON.stringify(points);
+  const hit = curveLuts.get(cacheKey);
+  if (hit) return hit;
+
+  const lut = new Float32Array(CURVE_LUT_SIZE);
+  for (let i = 0; i < CURVE_LUT_SIZE; i += 1) {
+    lut[i] = evaluateMonotoneCubicSpline(points, i / (CURVE_LUT_SIZE - 1));
+  }
+  // A tiny LRU: the editor drags one curve, and the map must not grow forever.
+  if (curveLuts.size >= CURVE_CACHE_MAX) {
+    const oldest = curveLuts.keys().next();
+    if (!oldest.done) curveLuts.delete(oldest.value);
+  }
+  curveLuts.set(cacheKey, lut);
+  return lut;
+}
+
+/**
+ * `curve(x, points)`: the existing tone curve, applied to a field.
+ *
+ * The spline clamps its own output to 0–1 and its ends to the first and last
+ * point, so a value outside 0–1 reads the end of the curve. A curve with fewer
+ * than two points is the identity rather than an error: the editor adds the
+ * second point after the first.
+ */
+function curveField(input: NumberField, params: Record<string, unknown> | undefined): NumberField {
+  const points = readCurvePoints(params);
+  if (points.length < 2) return input.slice();
+  const lut = curveLut(points);
+  const n = input.length;
+  const out = new Float32Array(n);
+  const last = CURVE_LUT_SIZE - 1;
+  for (let i = 0; i < n; i += 1) {
+    const v = input[i];
+    const pos = v <= 0 ? 0 : v >= 1 ? 1 : v;
+    out[i] = lut[Math.round(pos * last)];
+  }
+  return out;
+}
+
+/**
+ * `contrast(x, amount)`: an S-curve around mid-grey, output clamped 0–1.
+ *
+ * The shape is the smoothstep curve and its exact inverse, blended from the
+ * identity by `amount`:
+ *
+ * - `amount > 0` pushes values away from 0.5 along `smoothstep`, which steepens
+ *   the middle and flattens both ends — the "S" a contrast control means;
+ * - `amount < 0` pulls them back along the inverse of `smoothstep`, which opens
+ *   the middle and compresses the ends;
+ * - `amount = 0` is the identity, bit for bit, so a neutral step never changes a
+ *   frame.
+ *
+ * Both shapes pass through 0, 0.5 and 1, so black and white stay put and no
+ * amount can clip a midtone.
+ */
+function contrastField(input: NumberField, amount: number): NumberField {
+  const n = input.length;
+  const out = new Float32Array(n);
+  const k = Number.isFinite(amount) ? (amount < -1 ? -1 : amount > 1 ? 1 : amount) : 0;
+  if (k === 0) {
+    out.set(input);
+    return out;
+  }
+  for (let i = 0; i < n; i += 1) {
+    const raw = input[i];
+    const x = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+    const s = x * x * (3 - 2 * x);
+    const shape = k > 0 ? s : 0.5 - Math.sin(Math.asin(1 - 2 * x) / 3);
+    const y = x + (shape - x) * Math.abs(k);
+    out[i] = y <= 0 ? 0 : y >= 1 ? 1 : y;
+  }
+  return out;
+}
+
+/**
+ * `gamma(x, g)`: `x^(1/g)`, the midtone curve of a levels control.
+ *
+ * `g = 1` is the identity; `g > 1` lightens the midtones and `g < 1` darkens
+ * them, which is the convention a photographer expects from "gamma 2.2". `g` is
+ * clamped to 0.05–20 so a slider cannot produce an Infinity exponent, and a
+ * negative input reads as 0 (a fractional power of a negative number is NaN,
+ * and a NaN must never reach a vertex buffer). The output is **not** clamped:
+ * `gamma` sits between a range map and an output range in a chain, and clipping
+ * here would quietly change a link that maps to, say, 0.2–1.5.
+ */
+function gammaField(input: NumberField, g: number): NumberField {
+  const n = input.length;
+  const out = new Float32Array(n);
+  const safe = Number.isFinite(g) ? (g < 0.05 ? 0.05 : g > 20 ? 20 : g) : 1;
+  if (safe === 1) {
+    out.set(input);
+    return out;
+  }
+  const exponent = 1 / safe;
+  for (let i = 0; i < n; i += 1) {
+    const v = input[i];
+    out[i] = Math.pow(v > 0 ? v : 0, exponent);
   }
   return out;
 }
@@ -747,13 +956,20 @@ function collectDependencies(
       const args = expr.disabled ? expr.args.slice(0, 1) : expr.args;
       if (!expr.disabled && (expr.fn === 'dither' || expr.fn === 'smooth')) out.spatial = true;
       for (const arg of args) collectDependencies(arg, derived, out, visiting);
+      // Step parameters may name knobs too (§6): a knob read only there still
+      // has to be in the bind key, or dragging it would not redraw anything.
+      if (!expr.disabled) collectParamKnobs(expr.params, out);
       return;
     }
 
-    case 'binary':
+    case 'binary': {
       collectDependencies(expr.a, derived, out, visiting);
-      collectDependencies(expr.b, derived, out, visiting);
+      // A disabled combine step reads only the chain so far (chainTypes.ts).
+      if (!(expr as { disabled?: boolean }).disabled) {
+        collectDependencies(expr.b, derived, out, visiting);
+      }
       return;
+    }
 
     case 'if':
       collectDependencies(expr.cond, derived, out, visiting);
@@ -764,5 +980,31 @@ function collectDependencies(
     default:
       // num, color: no reads.
       return;
+  }
+}
+
+/**
+ * Knob ids named by a step's `params`, at any depth.
+ *
+ * Parameters are plain JSON — numbers, knob references, arrays of stops, strings
+ * — so the walk is on values, not on a schema: a knob is a knob wherever the
+ * editor stored it.
+ */
+function collectParamKnobs(params: Record<string, unknown> | undefined, out: ExpressionDependencies): void {
+  if (!params) return;
+  walkParamValues(params, out);
+}
+
+function walkParamValues(value: unknown, out: ExpressionDependencies): void {
+  if (isKnobRef(value)) {
+    out.knobs.add(value.id);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) walkParamValues(item, out);
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value as Record<string, unknown>)) walkParamValues(item, out);
   }
 }

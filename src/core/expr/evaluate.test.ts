@@ -332,8 +332,8 @@ describe('evaluate', () => {
 
   it('names what it cannot do yet', () => {
     const { ctx } = context({ brightness: brightness() });
-    expect(() => evaluate({ op: 'call', fn: 'curve', args: [channel('brightness')] }, ctx)).toThrow(
-      'function curve is not available yet',
+    expect(() => evaluate({ op: 'call', fn: 'palette', args: [channel('color')] }, ctx)).toThrow(
+      'function palette is not available yet',
     );
   });
 
@@ -577,6 +577,139 @@ describe('derived channels', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* Level-set steps and knobs (§5.1, §5.2, §6 "Knobs")                        */
+/* -------------------------------------------------------------------------- */
+
+/** A field read through the `red` channel, so the tests read left to right. */
+const rChannel: Expr = { op: 'channel', id: 'red' };
+
+function evaluated(expr: Expr, values: number[], knobs: Record<string, number> = {}): number[] {
+  const { ctx } = context({ red: Float32Array.from(values) }, values.length, knobs);
+  return Array.from(evaluate(expr, ctx) as Float32Array);
+}
+
+describe('curve', () => {
+  it('runs the monotone spline through a LUT', () => {
+    // A straight line from (0,0) to (1,0.5): halves every value.
+    const field = evaluated(call('curve', [rChannel], { points: [[0, 0], [1, 0.5]] }), [0, 0.5, 1]);
+    expect(field[0]).toBeCloseTo(0, 4);
+    expect(field[1]).toBeCloseTo(0.25, 3);
+    expect(field[2]).toBeCloseTo(0.5, 3);
+  });
+
+  it('is the identity without two points, and clamps outside 0–1', () => {
+    expect(evaluated(call('curve', [rChannel], { points: [] }), [0.1, 0.6])).toEqual(
+      floats([0.1, 0.6]),
+    );
+    // A value past 1 reads the end of the curve, not a wrap-around.
+    const lifted = evaluated(call('curve', [rChannel], { points: [[0, 0.2], [1, 0.4]] }), [-1, 2]);
+    expect(lifted[0]).toBeCloseTo(0.2, 3);
+    expect(lifted[1]).toBeCloseTo(0.4, 3);
+  });
+});
+
+describe('contrast', () => {
+  it('is the identity at 0', () => {
+    expect(evaluated(call('contrast', [rChannel], { amount: 0 }), [0.1, 0.5, 0.9])).toEqual(
+      floats([0.1, 0.5, 0.9]),
+    );
+  });
+
+  it('steepens the middle with a positive amount, and keeps 0 and 1 put', () => {
+    const field = evaluated(call('contrast', [rChannel], { amount: 1 }), [0, 0.25, 0.75, 1]);
+    expect(field[0]).toBeCloseTo(0, 5);
+    // smoothstep(0.25) = 0.15625, smoothstep(0.75) = 0.84375
+    expect(field[1]).toBeCloseTo(0.15625, 4);
+    expect(field[2]).toBeCloseTo(0.84375, 4);
+    expect(field[3]).toBeCloseTo(1, 5);
+  });
+
+  it('flattens the middle with a negative amount, and stays inside 0–1', () => {
+    const field = evaluated(call('contrast', [rChannel], { amount: -1 }), [0, 0.25, 0.75, 1]);
+    // The inverse of smoothstep: 0.25 → 0.3264, 0.75 → 0.6736.
+    expect(field[1]).toBeCloseTo(0.3264, 3);
+    expect(field[2]).toBeCloseTo(0.6736, 3);
+    expect(field[0]).toBeCloseTo(0, 5);
+    // Out-of-range input clamps, so no link can send a vertex past the canvas.
+    expect(evaluated(call('contrast', [rChannel], { amount: 0.5 }), [-3, 4])).toEqual([0, 1]);
+  });
+});
+
+describe('gamma', () => {
+  it('is the identity at 1', () => {
+    expect(evaluated(call('gamma', [rChannel], { g: 1 }), [0.1, 0.5, 0.9])).toEqual(
+      floats([0.1, 0.5, 0.9]),
+    );
+  });
+
+  it('applies x^(1/g), so 2 is the square root', () => {
+    const field = evaluated(call('gamma', [rChannel], { g: 2 }), [0, 0.25, 1]);
+    expect(field[0]).toBeCloseTo(0, 6);
+    expect(field[1]).toBeCloseTo(0.5, 5);
+    expect(field[2]).toBeCloseTo(1, 5);
+    // Above 1 darkens: 0.25^2.
+    expect(evaluated(call('gamma', [rChannel], { g: 0.5 }), [0.25])[0]).toBeCloseTo(0.0625, 5);
+  });
+
+  it('reads a negative input as 0 rather than producing NaN', () => {
+    expect(evaluated(call('gamma', [rChannel], { g: 2.2 }), [-0.5])[0]).toBe(0);
+  });
+});
+
+describe('step parameters as knobs', () => {
+  it('reads a knob in params, the same way a knob argument works', () => {
+    const byParam = evaluated(call('contrast', [rChannel], { amount: { op: 'knob', id: 'punch' } }), [0.25], {
+      punch: 1,
+    });
+    expect(byParam[0]).toBeCloseTo(0.15625, 4);
+    expect(
+      evaluated(call('contrast', [rChannel], { amount: { op: 'knob', id: 'punch' } }), [0.25], { punch: 0 })[0],
+    ).toBeCloseTo(0.25, 5);
+  });
+
+  it('reaches steps, gamma, dither levels, smooth radius and the dither tuning fields', () => {
+    // Two levels is a threshold at 0.5; the knob supplies the 2.
+    const steps = evaluated(call('steps', [rChannel], { n: { op: 'knob', id: 'n' } }), [0.4, 0.7], { n: 2 });
+    expect(steps).toEqual([0, 1]);
+    const gamma = evaluated(call('gamma', [rChannel], { g: { op: 'knob', id: 'g' } }), [0.25], { g: 2 });
+    expect(gamma[0]).toBeCloseTo(0.5, 5);
+
+    // A spatial step with its parameter from a knob still runs over the raster.
+    const { ctx } = context({ red: Float32Array.from([0.2, 0.6]) }, 2, { radius: 1 });
+    const smoothed = evaluate(call('smooth', [rChannel], { radius: { op: 'knob', id: 'radius' } }), ctx);
+    expect(Array.from(smoothed as Float32Array)).toEqual(floats([0.4, 0.4]));
+  });
+
+  it('throws a named error for a knob the document does not have', () => {
+    expect(() =>
+      evaluated(call('contrast', [rChannel], { amount: { op: 'knob', id: 'gone' } }), [0.5]),
+    ).toThrow('unknown knob gone');
+  });
+});
+
+describe('disabled nodes', () => {
+  it('passes the first operand through a disabled binary node', () => {
+    const expr = {
+      op: 'binary',
+      operator: '*',
+      a: rChannel,
+      b: num(4),
+      disabled: true,
+    } as Expr;
+    expect(evaluated(expr, [0.25, 0.5])).toEqual(floats([0.25, 0.5]));
+
+    // Enabled, the same node multiplies.
+    const enabled = { ...(expr as { op: 'binary'; operator: '*'; a: Expr; b: Expr }), disabled: false } as Expr;
+    expect(evaluated(enabled, [0.25])).toEqual(floats([1]));
+  });
+
+  it('passes the first argument through a disabled call node', () => {
+    const expr = { ...(call('invert', [rChannel]) as { op: 'call' }), disabled: true } as Expr;
+    expect(evaluated(expr, [0.25])).toEqual(floats([0.25]));
+  });
+});
+
+/* -------------------------------------------------------------------------- */
 /* Dependency tracking (§5.2 step 5)                                         */
 /* -------------------------------------------------------------------------- */
 
@@ -623,6 +756,38 @@ describe('dependencies', () => {
     const cyclic = [derivedChannel('c', 'C', { op: 'derived', id: 'd' }), derivedChannel('d', 'D', { op: 'derived', id: 'c' })];
     const reads = dependencies({ op: 'derived', id: 'c' }, cyclic);
     expect([...reads.derived]).toEqual(['c', 'd']);
+  });
+
+  it('collects a knob named in a step parameter', () => {
+    const reads = dependencies(
+      call('contrast', [channel('brightness')], { amount: { op: 'knob', id: 'punch' } }),
+      channels,
+    );
+    expect([...reads.knobs]).toEqual(['punch']);
+    // Nested, as a dither's tuning fields are.
+    const nested = dependencies(
+      call('dither', [channel('brightness')], {
+        levels: 4,
+        algorithm: 'atkinson',
+        intensity: { op: 'knob', id: 'gain' },
+      }),
+      channels,
+    );
+    expect([...nested.knobs]).toEqual(['gain']);
+    expect(nested.spatial).toBe(true);
+  });
+
+  it('ignores the second operand of a disabled binary node', () => {
+    const expr = {
+      op: 'binary',
+      operator: '*',
+      a: channel('brightness'),
+      b: { op: 'knob', id: 'amount' },
+      disabled: true,
+    } as Expr;
+    const reads = dependencies(expr, channels);
+    expect([...reads.channels]).toEqual(['brightness']);
+    expect([...reads.knobs]).toEqual([]);
   });
 });
 
