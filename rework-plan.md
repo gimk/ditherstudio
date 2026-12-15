@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **design, no code yet.** Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **in progress — Phases 0–3 done, Phase 4 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -816,6 +816,50 @@ renderer regressions.
 ---
 
 ## 12. Roadmap
+
+### 12.1 Progress (updated 2026-12-16)
+
+| phase | state | commit |
+|---|---|---|
+| 0 — Groundwork | done | `077f700` |
+| 1 — Pipeline end to end, shape content | done | `0cf240f` |
+| 2 — Glyph content, dither and steps, Adjust stage | done | `b840960` |
+| 3 — Link editor: chains, knobs, formulas | done | `717427a` |
+| 4 — Image-set content, color matching | next | |
+| 5, 5b, 6, 7 | not started | |
+
+Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
+Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
+
+**Decisions made during the work (differ from or add to the design above):**
+
+- Interactive working copy is 2048 px, not 4096 px (§4.1): the summed-area table of a
+  4096 px image takes about 540 MB.
+- The Adjust stage runs on CPU, on a copy sized to the grid (about 8 px per cell,
+  512–2048 px), not as a GPU pass yet (§4.2). Tone edits act on OKLab L.
+- Glyph size: the largest glyph of a set fills the cell's LONG side (as a monospace font
+  fills its line); the glyph quad is square and may overlap neighbours (§4.6).
+- Squares are dilated by half a screen pixel so size-1 cells join without seams; all
+  drawing is clipped to the canvas (§8).
+- `gif.ts` / `video.ts` are kept unchanged in `src/legacy/`, outside the type check.
+- Combine steps are stored as `*`, `+`, `-`, `avg`, `max`, `min`, `mix`; `disabled` exists
+  on call and binary nodes; step parameters may be knobs (`src/core/expr/chainTypes.ts`).
+- Formulas print disabled steps as `name:off(…)` / `off(a * b)`.
+
+**Known limits and debt:**
+
+- Performance above budget: a grid change on a rotated or hex grid at ~100k cells takes
+  130–160 ms (supersampled footprints); an Adjust step at ~320 columns takes ~240 ms.
+  Levers: GPU Adjust pass (§4.2), coarse preview (§9), GPU sampling.
+- The input histogram costs ~165 ms once per new image (full working copy).
+- Not implemented yet: sampling modes gaussian / min / max (fall back to area); channels
+  detail, edge, edgeAngle, noise, cyan / magenta / yellow / black; grid presets brick,
+  diamond, triangle, radial, scatter; shapes other than square / circle / ring / line;
+  draw-order modes; layer blend modes.
+- Gradient links edit two stops only. The tone-curve card was not tested with a real
+  pointer drag.
+- The inspector needs a usability and discoverability pass (Phase 5b).
+
 
 Phases are named by the **building blocks** they add. Every block works with all the others:
 a new content type works on every grid, with every link. The looks named under
