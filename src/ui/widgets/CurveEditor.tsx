@@ -74,16 +74,12 @@ export interface CurveEditorProps {
 }
 
 export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) => {
-  const config = { curvePoints: points };
-  const onChangeConfig = (next: { curvePoints?: [number, number][] }) => {
-    if (next.curvePoints) onChange(next.curvePoints);
-  };
   const svgRef = useRef<SVGSVGElement>(null);
   const [activePointIdx, setActivePointIdx] = useState<number | null>(null);
   const [hoveredPointIdx, setHoveredPointIdx] = useState<number | null>(null);
   const [cursorPos, setCursorPos] = useState<{ inVal: number; outVal: number } | null>(null);
 
-  const rawPoints = config.curvePoints && config.curvePoints.length >= 2 ? config.curvePoints : DEFAULT_CURVE_POINTS;
+  const rawPoints = points && points.length >= 2 ? points : DEFAULT_CURVE_POINTS;
   const sortedPoints = [...rawPoints].sort((a, b) => a[0] - b[0]);
 
   const samples = 96;
@@ -130,7 +126,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
     }
 
     const newPoints = [...sortedPoints, [normX, normY] as [number, number]].sort((a, b) => a[0] - b[0]);
-    onChangeConfig({ ...config, curvePoints: newPoints });
+    onChange(newPoints);
     const insertedIdx = newPoints.findIndex((p) => Math.abs(p[0] - normX) < 0.001 && Math.abs(p[1] - normY) < 0.001);
     if (insertedIdx >= 0) {
       setActivePointIdx(insertedIdx);
@@ -163,7 +159,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
     const newPoints = [...sortedPoints];
     newPoints[activePointIdx] = [Number(clampedX.toFixed(4)), Number(clampedY.toFixed(4))];
 
-    onChangeConfig({ ...config, curvePoints: newPoints });
+    onChange(newPoints);
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -178,22 +174,16 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
     e.stopPropagation();
     if (idx === 0 || idx === sortedPoints.length - 1) return;
     const newPoints = sortedPoints.filter((_, i) => i !== idx);
-    onChangeConfig({ ...config, curvePoints: newPoints });
+    onChange(newPoints);
     setActivePointIdx(null);
   };
 
-  const handleApplyPreset = (points: [number, number][]) => {
-    onChangeConfig({
-      ...config,
-      curvePoints: points.map((p) => [...p] as [number, number]),
-    });
+  const handleApplyPreset = (preset: [number, number][]) => {
+    onChange(preset.map((p) => [...p] as [number, number]));
   };
 
   const handleReset = () => {
-    onChangeConfig({
-      ...config,
-      curvePoints: [...DEFAULT_CURVE_POINTS],
-    });
+    onChange([...DEFAULT_CURVE_POINTS]);
   };
 
   const activeOrHoveredPoint =

@@ -12,11 +12,13 @@ import { AccordionProvider } from '../widgets/CollapsibleSection';
 import { useUiState } from '../store/appStore';
 import { RecipeBar } from './RecipeBar';
 import { SourceSection } from './SourceSection';
+import { AdjustSection } from './AdjustSection';
 import { CanvasSection } from './CanvasSection';
 import { GridSection } from './GridSection';
 import { SamplingSection } from './SamplingSection';
 import { ContentSection } from './ContentSection';
 import { PropertiesSection } from './PropertiesSection';
+import { ChannelsSection } from './ChannelsSection';
 
 export const Inspector: React.FC = () => {
   const message = useUiState((state) => state.message);
@@ -31,11 +33,13 @@ export const Inspector: React.FC = () => {
       <AccordionProvider autoCollapse={false}>
         <RecipeBar />
         <SourceSection />
+        <AdjustSection />
         <CanvasSection />
         <GridSection />
         <SamplingSection />
         <ContentSection />
         <PropertiesSection />
+        <ChannelsSection />
       </AccordionProvider>
     </div>
   );

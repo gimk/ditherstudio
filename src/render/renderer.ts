@@ -17,6 +17,7 @@ import {
   INSTANCE_STRIDE,
   type InstanceBuffer,
 } from '../core/instances/types';
+import type { GlyphAtlas } from './atlas/glyphAtlas';
 import { DynamicBuffer } from './gl/buffers';
 import { createGLContext, type GLContextHandle } from './gl/context';
 import { createProgram, getUniform } from './gl/program';
@@ -28,6 +29,10 @@ export type Color = [number, number, number, number];
 
 export interface RenderBackend {
   setInstances(buffer: InstanceBuffer): void;
+  /** The glyph SDF atlas, or null to draw no glyphs. */
+  setGlyphAtlas(atlas: GlyphAtlas | null): void;
+  /** Document size in output units; nothing is drawn outside it. */
+  setCanvasRect(width: number, height: number): void;
   setView(view: View): void;
   setBackground(color: Color): void;
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
@@ -39,11 +44,29 @@ export interface RenderBackend {
 const DEFAULT_VIEW: View = { centerX: 0.5, centerY: 0.5, zoom: 1 };
 const DEFAULT_BACKGROUND: Color = [0.02, 0.02, 0.02, 1];
 
+/**
+ * Canvas rect used before `setCanvasRect` is called: far enough out that the clip
+ * never bites. A default of zero would discard every pixel instead.
+ */
+const NO_CLIP = 1e7;
+
+/** A 1×1 texture, all "far outside", so a bound sampler is always complete. */
+const EMPTY_ATLAS_TEXEL = new Uint8Array([255]);
+
 interface GLResources {
   program: WebGLProgram;
   instances: DynamicBuffer;
   vao: WebGLVertexArrayObject;
+  /** The atlas texture object; its contents change with `setGlyphAtlas`. */
+  atlas: WebGLTexture;
   uView: WebGLUniformLocation | null;
+  uCanvasSize: WebGLUniformLocation | null;
+  uAtlas: WebGLUniformLocation | null;
+  uAtlasSize: WebGLUniformLocation | null;
+  uTilePx: WebGLUniformLocation | null;
+  uTilesPerRow: WebGLUniformLocation | null;
+  uRange: WebGLUniformLocation | null;
+  uAtlasReady: WebGLUniformLocation | null;
 }
 
 export class Renderer implements RenderBackend {
@@ -60,6 +83,16 @@ export class Renderer implements RenderBackend {
   /** Last data handed to `setInstances`, so a context restore can upload it again. */
   private lastInstances: InstanceBuffer | null = null;
   private instanceCount = 0;
+
+  /**
+   * The atlas is kept on the CPU as well as on the GPU: `data` is what a context
+   * restore re-uploads, and rebuilding it would mean re-running the font stage.
+   */
+  private atlas: GlyphAtlas | null = null;
+
+  /** Document size, output units. Everything outside it is discarded. */
+  private canvasWidth = NO_CLIP;
+  private canvasHeight = NO_CLIP;
 
   private frameRequest = 0;
   private disposed = false;
@@ -92,6 +125,28 @@ export class Renderer implements RenderBackend {
   setView(view: View): void {
     if (this.disposed) return;
     this.view = view;
+    this.requestRender();
+  }
+
+  /**
+   * Hands the glyph atlas to the GPU. `null` (or an empty atlas) makes glyph
+   * instances draw nothing, which is what a layer without glyphs wants.
+   */
+  setGlyphAtlas(atlas: GlyphAtlas | null): void {
+    if (this.disposed) return;
+    this.atlas = atlas;
+    this.uploadAtlas();
+    this.requestRender();
+  }
+
+  /** The document rectangle: cells that overflow it are clipped (§8 viewport). */
+  setCanvasRect(width: number, height: number): void {
+    if (this.disposed) return;
+    const w = Number.isFinite(width) && width > 0 ? width : NO_CLIP;
+    const h = Number.isFinite(height) && height > 0 ? height : NO_CLIP;
+    if (w === this.canvasWidth && h === this.canvasHeight) return;
+    this.canvasWidth = w;
+    this.canvasHeight = h;
     this.requestRender();
   }
 
@@ -165,6 +220,8 @@ export class Renderer implements RenderBackend {
 
     const matrix = viewMatrix(this.view, this.screenWidth, this.screenHeight);
     gl.uniformMatrix3fv(resources.uView, false, matrix);
+    gl.uniform2f(resources.uCanvasSize, this.canvasWidth, this.canvasHeight);
+    this.bindAtlasUniforms(resources);
 
     if (resources.instances.bytes === 0) return;
 
@@ -198,8 +255,11 @@ export class Renderer implements RenderBackend {
     const instances = new DynamicBuffer(gl, gl.DYNAMIC_DRAW);
 
     const vao = gl.createVertexArray();
-    if (!vao) {
+    const atlas = gl.createTexture();
+    if (!vao || !atlas) {
       instances.dispose();
+      if (vao) gl.deleteVertexArray(vao);
+      if (atlas) gl.deleteTexture(atlas);
       gl.deleteProgram(program);
       return null;
     }
@@ -210,7 +270,20 @@ export class Renderer implements RenderBackend {
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
-    return { program, instances, vao, uView: getUniform(gl, program, SHAPE_UNIFORM.view) };
+    return {
+      program,
+      instances,
+      vao,
+      atlas,
+      uView: getUniform(gl, program, SHAPE_UNIFORM.view),
+      uCanvasSize: getUniform(gl, program, SHAPE_UNIFORM.canvasSize),
+      uAtlas: getUniform(gl, program, SHAPE_UNIFORM.atlas),
+      uAtlasSize: getUniform(gl, program, SHAPE_UNIFORM.atlasSize),
+      uTilePx: getUniform(gl, program, SHAPE_UNIFORM.tilePx),
+      uTilesPerRow: getUniform(gl, program, SHAPE_UNIFORM.tilesPerRow),
+      uRange: getUniform(gl, program, SHAPE_UNIFORM.range),
+      uAtlasReady: getUniform(gl, program, SHAPE_UNIFORM.atlasReady),
+    };
   }
 
   /** Attribute pointers for the interleaved record; called with the VAO bound. */
@@ -231,6 +304,7 @@ export class Renderer implements RenderBackend {
     attribute(SHAPE_ATTRIB.strokeColor, 3, INSTANCE_BYTE_OFFSET.sr);
     attribute(SHAPE_ATTRIB.shape, 1, INSTANCE_BYTE_OFFSET.p0);
     attribute(SHAPE_ATTRIB.param, 1, INSTANCE_BYTE_OFFSET.p1);
+    attribute(SHAPE_ATTRIB.setIndex, 1, INSTANCE_BYTE_OFFSET.setIndex);
   }
 
   private uploadInstances(): void {
@@ -248,12 +322,86 @@ export class Renderer implements RenderBackend {
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
   }
 
+  /**
+   * Uploads the glyph atlas as a single-channel texture.
+   *
+   * `UNPACK_ALIGNMENT` is 4 by default, which would skip padding bytes that R8
+   * rows do not have: set it to 1 or every row but the first shifts.
+   */
+  private uploadAtlas(): void {
+    const resources = this.resources;
+    if (!resources || this.handle.isLost()) return;
+
+    const gl = this.gl;
+    const atlas = this.atlas;
+    const usable =
+      atlas !== null &&
+      atlas.tilePx > 0 &&
+      atlas.width > 0 &&
+      atlas.height > 0 &&
+      atlas.data.length >= atlas.width * atlas.height;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+    if (atlas && usable) {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.R8,
+        atlas.width,
+        atlas.height,
+        0,
+        gl.RED,
+        gl.UNSIGNED_BYTE,
+        atlas.data,
+      );
+    } else {
+      // One texel, "far outside": complete without mipmaps, and glyphs are
+      // switched off by the uniform anyway.
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, EMPTY_ATLAS_TEXEL);
+    }
+
+    // Linear, no mipmaps: the SDF is smooth, so linear is the right filter and
+    // mipmaps would blur the outline into the padding at low zoom.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  /** Binds the atlas on unit 0 and sets the tile arithmetic; program is in use. */
+  private bindAtlasUniforms(resources: GLResources): void {
+    const gl = this.gl;
+    const atlas = this.atlas;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
+    gl.uniform1i(resources.uAtlas, 0);
+
+    const ready = atlas !== null && atlas.tilePx > 0 && atlas.width > 0;
+    if (!ready) {
+      gl.uniform1f(resources.uAtlasReady, 0);
+      return;
+    }
+
+    gl.uniform1f(resources.uAtlasReady, 1);
+    gl.uniform2f(resources.uAtlasSize, atlas.width, atlas.height);
+    gl.uniform1f(resources.uTilePx, atlas.tilePx);
+    gl.uniform1f(resources.uTilesPerRow, Math.max(1, Math.round(atlas.width / atlas.tilePx)));
+    gl.uniform1f(resources.uRange, atlas.range);
+  }
+
   private destroyResources(): void {
     const resources = this.resources;
     if (!resources) return;
     const gl = this.gl;
 
     gl.deleteVertexArray(resources.vao);
+    gl.deleteTexture(resources.atlas);
     resources.instances.dispose();
     gl.deleteProgram(resources.program);
     this.resources = null;
@@ -268,6 +416,8 @@ export class Renderer implements RenderBackend {
       this.instanceCount = clampInstanceCount(this.lastInstances);
       this.uploadInstances();
     }
+    // The atlas is kept on the CPU, so a restore does not re-run the font stage.
+    this.uploadAtlas();
     this.render();
   }
 }

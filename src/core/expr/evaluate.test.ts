@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChannelStore, ColorField } from '../channels/compute';
-import type { Color, Expr } from '../document/types';
+import type { Color, DerivedChannel, Expr, FunctionId } from '../document/types';
+import type { CellBuffer } from '../grid/types';
 import {
   asColors,
   asNumbers,
   brightnessOf,
   createEvalCache,
+  dependencies,
   evaluate,
   exprKey,
   grayscaleOf,
   type FieldColor,
   type EvalContext,
 } from './evaluate';
+
+// Vitest runs in Node, but the project has no Node type definitions; this declares
+// the one global the benchmark gate needs.
+declare const process: { env: Record<string, string | undefined> } | undefined;
+
+const benchEnabled = typeof process !== 'undefined' && !!process?.env?.BENCH;
 
 const BLACK: Color = { r: 0, g: 0, b: 0, a: 1 };
 const WHITE: Color = { r: 1, g: 1, b: 1, a: 1 };
@@ -39,13 +47,51 @@ function fakeChannels(entries: Record<string, Float32Array | ColorField>): {
   return { channels: store as unknown as ChannelStore, gets };
 }
 
+/**
+ * A `CellBuffer` from a raster, for the hand-made grids: `count` cells in one
+ * row unless `rows` says otherwise. The spatial steps read `row` / `col` /
+ * `rasterCols` / `rasterRows`.
+ */
+function makeCells(cols: number, rows = 1): CellBuffer {
+  const count = cols * rows;
+  const cells: CellBuffer = {
+    count,
+    cx: new Float32Array(count),
+    cy: new Float32Array(count),
+    w: new Float32Array(count).fill(1),
+    h: new Float32Array(count).fill(1),
+    angle: new Float32Array(count),
+    u: new Float32Array(count),
+    v: new Float32Array(count),
+    row: new Int32Array(count),
+    col: new Int32Array(count),
+    rasterCols: cols,
+    rasterRows: rows,
+    rasterToCell: new Int32Array(count),
+    footprint: { kind: 'rect' },
+  };
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const i = row * cols + col;
+      cells.row[i] = row;
+      cells.col[i] = col;
+      cells.rasterToCell[i] = i;
+      cells.u[i] = cols > 1 ? col / (cols - 1) : 0;
+      cells.v[i] = rows > 1 ? row / (rows - 1) : 0;
+    }
+  }
+  return cells;
+}
+
 function context(
   entries: Record<string, Float32Array | ColorField>,
   count = 3,
   knobs: Record<string, number> = {},
+  derived: DerivedChannel[] = [],
+  cells: CellBuffer = makeCells(count),
 ): { ctx: EvalContext; gets: string[] } {
   const { channels, gets } = fakeChannels(entries);
-  return { ctx: { channels, count, knobs }, gets };
+  return { ctx: { channels, count, knobs, cells, derived }, gets };
 }
 
 const brightness = () => Float32Array.from([0, 0.25, 0.75]);
@@ -286,11 +332,8 @@ describe('evaluate', () => {
 
   it('names what it cannot do yet', () => {
     const { ctx } = context({ brightness: brightness() });
-    expect(() => evaluate({ op: 'call', fn: 'steps', args: [channel('brightness')] }, ctx)).toThrow(
-      'function steps is not available yet',
-    );
-    expect(() => evaluate({ op: 'derived', id: 'ink' }, ctx)).toThrow(
-      'derived channel ink is not available yet',
+    expect(() => evaluate({ op: 'call', fn: 'curve', args: [channel('brightness')] }, ctx)).toThrow(
+      'function curve is not available yet',
     );
   });
 
@@ -338,5 +381,317 @@ describe('evaluate', () => {
     expect(Array.from(grays.r)).toEqual([0, 0.5]);
     expect(Array.from(asColors(grays).g)).toEqual([0, 0.5]);
     expect(asNumbers(field)).toBeInstanceOf(Float32Array);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Spatial steps (§5.1, §5.2: barriers)                                       */
+/* -------------------------------------------------------------------------- */
+
+const call = (fn: FunctionId, args: Expr[], params?: Record<string, unknown>): Expr => ({
+  op: 'call',
+  fn,
+  args,
+  params,
+});
+
+/** A value is on the level set `{0, 1/(n−1), …, 1}`. */
+function onLevelSet(value: number, levels: number): boolean {
+  if (!Number.isFinite(value) || value < 0 || value > 1) return false;
+  const scaled = value * (levels - 1);
+  return Math.abs(scaled - Math.round(scaled)) < 1e-5;
+}
+
+describe('spatial steps', () => {
+  it('posterizes into n levels with steps', () => {
+    const { ctx } = context({ brightness: brightness() });
+    const four = evaluate(call('steps', [channel('brightness')], { n: 4 }), ctx) as Float32Array;
+    // 0 → 0, 0.25 → 1/3, 0.75 → 2/3.
+    expect(Array.from(four)).toEqual(floats([0, 1 / 3, 2 / 3]));
+
+    const two = evaluate(call('steps', [channel('brightness')], { n: 2 }), ctx) as Float32Array;
+    expect(Array.from(two)).toEqual([0, 0, 1]);
+  });
+
+  it('dithers onto the level set on a small grid', () => {
+    const cells = makeCells(4, 3);
+    const values = new Float32Array(12);
+    for (let i = 0; i < values.length; i += 1) values[i] = i / 11;
+    const { ctx } = context({ brightness: values }, 12, {}, [], cells);
+
+    for (const algorithm of ['none', 'floyd-steinberg', 'atkinson', 'bayer-4x4'] as const) {
+      const field = evaluate(
+        call('dither', [channel('brightness')], { algorithm, levels: 4 }),
+        ctx,
+      ) as Float32Array;
+      expect(field.length).toBe(12);
+      for (const value of field) expect(onLevelSet(value, 4)).toBe(true);
+    }
+
+    // The threshold algorithm is a plain quantization: the level set says which.
+    const threshold = evaluate(
+      call('dither', [channel('brightness')], { algorithm: 'none', levels: 2 }),
+      ctx,
+    ) as Float32Array;
+    for (let i = 0; i < threshold.length; i += 1) {
+      expect(threshold[i]).toBe(values[i] >= 0.5 ? 1 : 0);
+    }
+  });
+
+  it('averages the neighbouring cells with smooth', () => {
+    const row = makeCells(3, 1);
+    const values = Float32Array.from([0, 0, 1]);
+    const { ctx } = context({ brightness: values }, 3, {}, [], row);
+
+    const field = evaluate(call('smooth', [channel('brightness')], { radius: 1 }), ctx) as Float32Array;
+    // Cell 0 sees {0, 0}, cell 1 sees {0, 0, 1}, cell 2 sees {0, 1}.
+    expect(field[0]).toBeCloseTo(0, 6);
+    expect(field[1]).toBeCloseTo(1 / 3, 6);
+    expect(field[2]).toBeCloseTo(0.5, 6);
+
+    // Radius 0 is the identity.
+    const identity = evaluate(call('smooth', [channel('brightness')], { radius: 0 }), ctx) as Float32Array;
+    expect(Array.from(identity)).toEqual([0, 0, 1]);
+  });
+
+  it('falls back to sensible defaults for missing or invalid params', () => {
+    const { ctx } = context({ brightness: brightness() });
+
+    // steps: n defaults to 4.
+    const stepsDefault = evaluate(call('steps', [channel('brightness')]), ctx) as Float32Array;
+    const stepsFour = evaluate(call('steps', [channel('brightness')], { n: 4 }), ctx) as Float32Array;
+    expect(Array.from(stepsDefault)).toEqual(Array.from(stepsFour));
+    const stepsJunk = evaluate(call('steps', [channel('brightness')], { n: 'four' }), ctx) as Float32Array;
+    expect(Array.from(stepsJunk)).toEqual(Array.from(stepsFour));
+
+    // dither: floyd-steinberg at 4 levels.
+    const ditherDefault = evaluate(call('dither', [channel('brightness')]), ctx) as Float32Array;
+    const ditherSet = evaluate(
+      call('dither', [channel('brightness')], { algorithm: 'floyd-steinberg', levels: 4 }),
+      ctx,
+    ) as Float32Array;
+    expect(Array.from(ditherDefault)).toEqual(Array.from(ditherSet));
+    const ditherJunk = evaluate(
+      call('dither', [channel('brightness')], { algorithm: 'not-an-algorithm', levels: Number.NaN }),
+      ctx,
+    ) as Float32Array;
+    expect(Array.from(ditherJunk)).toEqual(Array.from(ditherSet));
+
+    // smooth: radius 1.
+    const smoothDefault = evaluate(call('smooth', [channel('brightness')]), ctx) as Float32Array;
+    const smoothOne = evaluate(call('smooth', [channel('brightness')], { radius: 1 }), ctx) as Float32Array;
+    expect(Array.from(smoothDefault)).toEqual(Array.from(smoothOne));
+
+    // A colour input is converted through its brightness, not rejected (§4.7).
+    const fromColor = evaluate(
+      call('steps', [{ op: 'color', value: WHITE }], { n: 2 }),
+      ctx,
+    ) as Float32Array;
+    expect(Math.round(fromColor[0])).toBe(1);
+  });
+
+  it('reads a field whether the step comes before or after another', () => {
+    // A spatial node inside a pointwise one: the barrier works at any depth.
+    const { ctx } = context({ brightness: brightness() });
+    const field = evaluate(
+      call('invert', [call('steps', [channel('brightness')], { n: 2 })]),
+      ctx,
+    ) as Float32Array;
+    expect(Array.from(field)).toEqual([1, 1, 0]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Derived channels (§4.5)                                                   */
+/* -------------------------------------------------------------------------- */
+
+const derivedChannel = (id: string, name: string, expr: Expr): DerivedChannel => ({ id, name, expr });
+
+describe('derived channels', () => {
+  it('evaluates a chain a → b → brightness', () => {
+    const derived = [
+      derivedChannel('a', 'Half light', {
+        op: 'binary',
+        operator: '*',
+        a: channel('brightness'),
+        b: num(0.5),
+      }),
+      derivedChannel('b', 'Lifted half light', {
+        op: 'binary',
+        operator: '+',
+        a: { op: 'derived', id: 'a' },
+        b: num(0.25),
+      }),
+    ];
+    const { ctx } = context({ brightness: brightness() }, 3, {}, derived);
+    const field = evaluate({ op: 'derived', id: 'b' }, ctx) as Float32Array;
+    expect(Array.from(field)).toEqual(floats([0.25, 0.375, 0.625]));
+  });
+
+  it('reports a channel that refers to itself', () => {
+    const direct = [derivedChannel('c', 'Loop', { op: 'derived', id: 'c' })];
+    const { ctx } = context({ brightness: brightness() }, 3, {}, direct);
+    expect(() => evaluate({ op: 'derived', id: 'c' }, ctx)).toThrow('channel "Loop" refers to itself');
+
+    // A longer cycle reports the channel that was re-entered.
+    const cycle = [
+      derivedChannel('a', 'A', { op: 'derived', id: 'b' }),
+      derivedChannel('b', 'B', { op: 'derived', id: 'a' }),
+    ];
+    const second = context({ brightness: brightness() }, 3, {}, cycle);
+    expect(() => evaluate({ op: 'derived', id: 'a' }, second.ctx)).toThrow(
+      'channel "A" refers to itself',
+    );
+  });
+
+  it('reports an unknown channel id', () => {
+    const { ctx } = context({ brightness: brightness() });
+    expect(() => evaluate({ op: 'derived', id: 'nope' }, ctx)).toThrow('unknown channel nope');
+  });
+
+  it('memoizes a shared channel, so the store is read once', () => {
+    const derived = [derivedChannel('shared', 'Shared', channel('brightness'))];
+    const expr: Expr = {
+      op: 'binary',
+      operator: '*',
+      a: { op: 'derived', id: 'shared' },
+      b: { op: 'derived', id: 'shared' },
+    };
+    const first = context({ brightness: brightness() }, 3, {}, derived);
+    const cache = createEvalCache();
+    evaluate(expr, { ...first.ctx, cache });
+    expect(first.gets).toEqual(['brightness']);
+
+    // A second property on the same frame reads nothing at all.
+    const second = context({ brightness: brightness() }, 3, {}, derived);
+    evaluate(expr, { ...second.ctx, cache });
+    expect(second.gets).toEqual([]);
+
+    // A different body for the same id is a different cache entry: the hash is
+    // part of the key, so an edit can never serve the old value.
+    const edited = [derivedChannel('shared', 'Shared', { op: 'call', fn: 'invert', args: [channel('brightness')] })];
+    const third = context({ brightness: brightness() }, 3, {}, edited);
+    const inverted = evaluate({ op: 'derived', id: 'shared' }, { ...third.ctx, cache }) as Float32Array;
+    expect(Array.from(inverted)).toEqual([1, 0.75, 0.25]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Dependency tracking (§5.2 step 5)                                         */
+/* -------------------------------------------------------------------------- */
+
+describe('dependencies', () => {
+  const channels = [
+    derivedChannel('a', 'Ink', {
+      op: 'binary',
+      operator: '*',
+      a: channel('brightness'),
+      b: { op: 'knob', id: 'amount' },
+    }),
+    derivedChannel('b', 'Lifted ink', {
+      op: 'binary',
+      operator: '+',
+      a: { op: 'derived', id: 'a' },
+      b: num(0.1),
+    }),
+  ];
+
+  it('collects channels, derived channels and knobs through a chain', () => {
+    const reads = dependencies({ op: 'derived', id: 'b' }, channels);
+    expect([...reads.channels]).toEqual(['brightness']);
+    expect([...reads.derived]).toEqual(['b', 'a']);
+    expect([...reads.knobs]).toEqual(['amount']);
+    expect(reads.spatial).toBe(false);
+  });
+
+  it('marks dither and smooth as spatial, and steps as not', () => {
+    expect(dependencies(call('dither', [channel('brightness')]), channels).spatial).toBe(true);
+    expect(dependencies(call('smooth', [channel('brightness')]), channels).spatial).toBe(true);
+    expect(dependencies(call('steps', [channel('brightness')], { n: 4 }), channels).spatial).toBe(false);
+    // A disabled step passes its input through, so it is not a barrier.
+    expect(
+      dependencies({ ...call('dither', [channel('brightness')]), disabled: true } as Expr, channels).spatial,
+    ).toBe(false);
+  });
+
+  it('reads nothing from a constant, and stops at a cycle', () => {
+    const none = dependencies(num(0.5), channels);
+    expect(none.channels.size).toBe(0);
+    expect(none.derived.size).toBe(0);
+    expect(none.knobs.size).toBe(0);
+
+    const cyclic = [derivedChannel('c', 'C', { op: 'derived', id: 'd' }), derivedChannel('d', 'D', { op: 'derived', id: 'c' })];
+    const reads = dependencies({ op: 'derived', id: 'c' }, cyclic);
+    expect([...reads.derived]).toEqual(['c', 'd']);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 100k-cell benchmark (§5.2: "one loop over 100k cells with ~10 ops < 1 ms")  */
+/* -------------------------------------------------------------------------- */
+
+/** Milliseconds per call, over `runs` calls after one warm-up. */
+function timeMs(runs: number, fn: () => void): number {
+  fn();
+  const start = performance.now();
+  for (let i = 0; i < runs; i += 1) fn();
+  return (performance.now() - start) / runs;
+}
+
+describe.skipIf(!benchEnabled)('100k cells', () => {
+  it('times dither + map, and a derived chain of three', () => {
+    const cells = makeCells(400, 250);
+    expect(cells.count).toBe(100000);
+
+    const light = new Float32Array(cells.count);
+    for (let i = 0; i < cells.count; i += 1) {
+      light[i] = cells.u[i] * 0.6 + cells.v[i] * 0.4;
+    }
+
+    // dither(brightness, floyd-steinberg, 4) then map(…, 0, 1, 0, 1.2): the
+    // shape a "size ← dithered brightness" link takes.
+    const ditherAndMap: Expr = {
+      op: 'call',
+      fn: 'map',
+      args: [
+        {
+          op: 'call',
+          fn: 'dither',
+          args: [{ op: 'channel', id: 'brightness' }],
+          params: { algorithm: 'floyd-steinberg', levels: 4 },
+        },
+        num(0),
+        num(1),
+        num(0),
+        num(1.2),
+      ],
+    };
+
+    const chain: DerivedChannel[] = [
+      derivedChannel('a', 'A', { op: 'binary', operator: '*', a: channel('brightness'), b: num(0.5) }),
+      derivedChannel('b', 'B', { op: 'binary', operator: '+', a: { op: 'derived', id: 'a' }, b: num(0.25) }),
+      derivedChannel('c', 'C', { op: 'call', fn: 'invert', args: [{ op: 'derived', id: 'b' }] }),
+    ];
+
+    const spatial = context({ brightness: light }, cells.count, {}, [], cells);
+    const chained = context({ brightness: light }, cells.count, {}, chain, cells);
+    const derivedExpr: Expr = { op: 'derived', id: 'c' };
+
+    const timings: Array<[string, number]> = [
+      ['dither + map', timeMs(5, () => evaluate(ditherAndMap, spatial.ctx))],
+      ['derived chain of 3', timeMs(5, () => evaluate(derivedExpr, chained.ctx))],
+      ['steps + map', timeMs(5, () => evaluate(
+        { op: 'call', fn: 'map', args: [{ op: 'call', fn: 'steps', args: [channel('brightness')], params: { n: 4 } }, num(0), num(1), num(0), num(1.2)] },
+        spatial.ctx,
+      ))],
+    ];
+
+    for (const [label, ms] of timings) {
+      console.log(`${label.padEnd(24)} ${ms.toFixed(2)} ms (100k cells)`);
+    }
+
+    // A budget, not a measurement: none of these may cost a frame's worth of
+    // time on a link drag. Generous, because a shared machine is not a laptop.
+    for (const [label, ms] of timings) expect(ms, label).toBeLessThan(400);
   });
 });

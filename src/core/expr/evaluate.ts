@@ -16,13 +16,29 @@
  *   lightness, a number read where a colour is needed through a black → white
  *   gradient.
  *
+ * **Spatial nodes are barriers** (§5.2). `dither` and `smooth` need the
+ * neighbouring cells, so their input is evaluated as a full field first and the
+ * op then runs over the grid's logical raster (`fieldOps.ts`). Nothing below
+ * them can be pointwise, which is why they take no part in the fusion step the
+ * plan describes. `steps` is pointwise, and is here because it belongs to the
+ * same family of level-set ops.
+ *
+ * **Derived channels are named nodes in the same cache** (§4.5): `derived` reads
+ * a channel's expression, memoized by channel id plus expression hash, so a
+ * channel two properties read is evaluated once and a cycle is reported instead
+ * of recursing.
+ *
  * No code generation yet (that is §5.2 step 2, later): every node is a straight
  * typed-array loop, which is fast enough for 100k cells and simple enough to
  * debug.
  */
 
 import type { ChannelStore, ColorField } from '../channels/compute';
-import type { Color, Expr } from '../document/types';
+import type { ChannelId, Color, DerivedChannel, Expr } from '../document/types';
+import type { CellBuffer } from '../grid/types';
+import { DITHER_ALGORITHMS } from '../dither/ditherAlgorithms';
+import { ditherField, smoothField, stepsField } from '../dither/fieldOps';
+import type { DitherAlgorithm, DitherParams } from '../dither/types';
 import { linearRgbToOklab, makeOklab, srgbToLinear } from '../sampling/color';
 
 /** One number per cell. */
@@ -42,6 +58,13 @@ export interface EvalContext {
   /** Knob values by knob id. A missing knob reads as 0. */
   knobs: Record<string, number>;
   /**
+   * The cells the fields belong to. The spatial ops (`dither`, `smooth`) read
+   * the logical raster through it; a pointwise expression never touches it.
+   */
+  cells: CellBuffer;
+  /** The project's derived channels, by id: what `{ op: 'derived' }` reads. */
+  derived: DerivedChannel[];
+  /**
    * Shared memo for one frame. Pass the same object to every property's
    * `evaluate` call and repeated sub-expressions are computed once.
    */
@@ -51,10 +74,16 @@ export interface EvalContext {
 /** Memo of evaluated sub-expressions, keyed by structural hash. */
 export interface EvalCache {
   readonly fields: Map<string, Field>;
+  /**
+   * Derived channels being evaluated, outermost first. A channel that appears
+   * twice is a cycle, and the plan's wording says so instead of overflowing the
+   * stack (§5.3).
+   */
+  readonly derivedStack: string[];
 }
 
 export function createEvalCache(): EvalCache {
-  return { fields: new Map<string, Field>() };
+  return { fields: new Map<string, Field>(), derivedStack: [] };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -155,6 +184,11 @@ export function evaluate(expr: Expr, ctx: EvalContext): Field {
 }
 
 function evaluateNode(expr: Expr, ctx: EvalContext, cache: EvalCache): Field {
+  // A `derived` node is memoized by `computeDerived` instead, under a key that
+  // carries the channel's own body: caching it here by id alone would serve the
+  // value of an older body of the same channel.
+  if (expr.op === 'derived') return computeDerived(expr, ctx, cache);
+
   const key = exprKey(expr);
   const hit = cache.fields.get(key);
   if (hit) return hit;
@@ -179,7 +213,7 @@ function compute(expr: Expr, ctx: EvalContext, cache: EvalCache): Field {
       return filled(ctx.count, ctx.knobs[expr.id] ?? 0);
 
     case 'derived':
-      throw new Error(`derived channel ${expr.id} is not available yet`);
+      return computeDerived(expr, ctx, cache);
 
     case 'binary':
       return computeBinary(expr, ctx, cache);
@@ -195,6 +229,61 @@ function compute(expr: Expr, ctx: EvalContext, cache: EvalCache): Field {
       const unknown = expr as { op?: unknown };
       throw new Error(`expression ${String(unknown.op)} is not available yet`);
     }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Derived channels                                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A derived channel by id, or undefined. A document may be mid-edit, so the
+ * lookup is by id and never assumes the list is sorted or unique.
+ */
+function findDerived(derived: DerivedChannel[], id: string): DerivedChannel | undefined {
+  for (let i = 0; i < derived.length; i += 1) {
+    if (derived[i].id === id) return derived[i];
+  }
+  return undefined;
+}
+
+/** The name a message uses: the user's name, or the id when it has none. */
+function channelLabel(channel: DerivedChannel): string {
+  return channel.name && channel.name.length > 0 ? channel.name : channel.id;
+}
+
+/**
+ * `{ op: 'derived', id }`: evaluate the channel's own expression (§4.5).
+ *
+ * Memoized by channel id **and** expression hash, so renaming or re-editing a
+ * channel cannot serve a value computed from its old body, and two properties
+ * that read the same channel pay for it once.
+ */
+function computeDerived(
+  expr: Extract<Expr, { op: 'derived' }>,
+  ctx: EvalContext,
+  cache: EvalCache,
+): Field {
+  const channel = findDerived(ctx.derived, expr.id);
+  if (!channel) throw new Error(`unknown channel ${expr.id}`);
+
+  const key = `derived:${channel.id}:${exprKey(channel.expr)}`;
+  const hit = cache.fields.get(key);
+  if (hit) return hit;
+
+  // Already on the stack means the channel is its own ancestor: a cycle, not a
+  // deep document.
+  if (cache.derivedStack.includes(channel.id)) {
+    throw new Error(`channel "${channelLabel(channel)}" refers to itself`);
+  }
+
+  cache.derivedStack.push(channel.id);
+  try {
+    const value = evaluateNode(channel.expr, ctx, cache);
+    cache.fields.set(key, value);
+    return value;
+  } finally {
+    cache.derivedStack.pop();
   }
 }
 
@@ -400,6 +489,31 @@ function computeCall(
       return out;
     }
 
+    case 'steps': {
+      // Pointwise: posterize into `n` levels. No raster, no neighbours.
+      const input = num(0);
+      return stepsField(input, numberParam(expr.params, 'n', DEFAULT_STEPS));
+    }
+
+    case 'dither': {
+      // Spatial barrier: the input is a full field first, then the algorithm
+      // runs over the logical raster (§5.2, `fieldOps.ts`).
+      const input = num(0);
+      return ditherField(
+        input,
+        ctx.cells,
+        algorithmParam(expr.params),
+        numberParam(expr.params, 'levels', DEFAULT_LEVELS),
+        ditherParamsOf(expr.params),
+      );
+    }
+
+    case 'smooth': {
+      // Spatial barrier as well: an average over the neighbouring cells.
+      const input = num(0);
+      return smoothField(input, ctx.cells, numberParam(expr.params, 'radius', DEFAULT_RADIUS));
+    }
+
     case 'gradient':
       return computeGradient(expr, ctx, cache);
 
@@ -430,6 +544,55 @@ function computeCall(
     default:
       throw new Error(`function ${expr.fn} is not available yet`);
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Step parameters                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Defaults for a step whose parameters are missing or unusable.
+ *
+ * A half-written document is normal — the chain-of-steps UI adds a step before
+ * the user picks a level count — so every parameter falls back rather than
+ * throwing: a wrong-but-plausible picture beats a blank canvas (§5.3).
+ */
+const DEFAULT_STEPS = 4;
+const DEFAULT_LEVELS = 4;
+const DEFAULT_RADIUS = 1;
+const DEFAULT_ALGORITHM: DitherAlgorithm = 'floyd-steinberg';
+
+/** The ids `applyDitherAlgorithm` knows, for rejecting a stale or misspelt one. */
+const ALGORITHM_IDS = new Set<string>(DITHER_ALGORITHMS.map((algorithm) => algorithm.id));
+
+/** A finite number from `params`, or `fallback` when absent or invalid. */
+function numberParam(params: Record<string, unknown> | undefined, name: string, fallback: number): number {
+  const raw = params?.[name];
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+}
+
+/** The dither algorithm named in `params.algorithm`, or Floyd–Steinberg. */
+function algorithmParam(params: Record<string, unknown> | undefined): DitherAlgorithm {
+  const raw = params?.algorithm;
+  return typeof raw === 'string' && ALGORITHM_IDS.has(raw) ? (raw as DitherAlgorithm) : DEFAULT_ALGORITHM;
+}
+
+/**
+ * The tuning fields of `DitherParams`, read from `params` and type-checked.
+ *
+ * Absent and invalid are the same thing here: the algorithm's own default. An
+ * empty result is `undefined` so the resolver keeps its fast path.
+ */
+function ditherParamsOf(params: Record<string, unknown> | undefined): DitherParams | undefined {
+  if (!params) return undefined;
+  const out: DitherParams = {};
+  const fields = out as Record<string, number | boolean | undefined>;
+  for (const name of ['intensity', 'scale', 'angle', 'frequency', 'seed']) {
+    const raw = params[name];
+    if (typeof raw === 'number' && Number.isFinite(raw)) fields[name] = raw;
+  }
+  if (typeof params.serpentine === 'boolean') out.serpentine = params.serpentine;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** A gradient stop as stored in `params.stops`. */
@@ -515,4 +678,91 @@ function broadcastColor(count: number, color: Color): FieldColor {
   out.g.fill(color.g);
   out.b.fill(color.b);
   return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dependency tracking (§5.2 step 5)                                         */
+/* -------------------------------------------------------------------------- */
+
+/** What one expression reads. Used to build stage cache keys, nothing else. */
+export interface ExpressionDependencies {
+  /** Raw channels read, directly or through a derived channel. */
+  channels: Set<ChannelId>;
+  /** Derived channels read, including those reached through another one. */
+  derived: Set<string>;
+  /** Knobs read. */
+  knobs: Set<string>;
+  /**
+   * True when the tree holds an enabled `dither` or `smooth`: its input has to
+   * be computed as a full field before it can run, so the property cannot be
+   * evaluated per cell and cannot be fused into a pointwise loop.
+   */
+  spatial: boolean;
+}
+
+/**
+ * What `expr` reads, following derived references (§5.2 step 5).
+ *
+ * The engine builds a cache key from this, so a property re-binds when a channel
+ * it reads changes and not when an unrelated one does. A cycle stops the walk
+ * instead of recursing — `evaluate` reports it when the property is evaluated.
+ */
+export function dependencies(expr: Expr, derived: DerivedChannel[]): ExpressionDependencies {
+  const out: ExpressionDependencies = {
+    channels: new Set<ChannelId>(),
+    derived: new Set<string>(),
+    knobs: new Set<string>(),
+    spatial: false,
+  };
+  collectDependencies(expr, derived, out, new Set<string>());
+  return out;
+}
+
+function collectDependencies(
+  expr: Expr,
+  derived: DerivedChannel[],
+  out: ExpressionDependencies,
+  visiting: Set<string>,
+): void {
+  switch (expr.op) {
+    case 'channel':
+      out.channels.add(expr.id);
+      return;
+
+    case 'knob':
+      out.knobs.add(expr.id);
+      return;
+
+    case 'derived': {
+      out.derived.add(expr.id);
+      if (visiting.has(expr.id)) return;
+      const channel = findDerived(derived, expr.id);
+      if (!channel) return;
+      visiting.add(expr.id);
+      collectDependencies(channel.expr, derived, out, visiting);
+      return;
+    }
+
+    case 'call': {
+      const args = expr.disabled ? expr.args.slice(0, 1) : expr.args;
+      if (!expr.disabled && (expr.fn === 'dither' || expr.fn === 'smooth')) out.spatial = true;
+      for (const arg of args) collectDependencies(arg, derived, out, visiting);
+      return;
+    }
+
+    case 'binary':
+      collectDependencies(expr.a, derived, out, visiting);
+      collectDependencies(expr.b, derived, out, visiting);
+      return;
+
+    case 'if':
+      collectDependencies(expr.cond, derived, out, visiting);
+      collectDependencies(expr.then, derived, out, visiting);
+      collectDependencies(expr.else, derived, out, visiting);
+      return;
+
+    default:
+      // num, color: no reads.
+      return;
+  }
 }

@@ -8,7 +8,7 @@
  */
 
 import type { Project } from '../core/document/types';
-import type { WorkerRequest, WorkerResponse } from './messages';
+import type { GlyphInput, WorkerRequest, WorkerResponse } from './messages';
 import type { FrameTimings } from './pipeline';
 
 /** A frame as the main thread receives it. */
@@ -24,14 +24,27 @@ export interface EngineFrame {
 export interface EngineClient {
   /** Hand the decoded source over. The worker takes ownership of the bitmap. */
   setImage(assetId: string, bitmap: ImageBitmap): void;
+  /**
+   * Hand the glyph atlas over, or null to say there is none yet. Sent on every
+   * change of `key`; the arrays are copied, so the caller keeps theirs.
+   */
+  setGlyphs(glyphs: GlyphInput | null): void;
   /** Ask for the project to be drawn. Latest wins. */
   setProject(project: Project): void;
   /** A newer frame; returns an unsubscribe. */
   onFrame(listener: (frame: EngineFrame) => void): () => void;
   /** A stage refused to run; returns an unsubscribe. */
   onError(listener: (message: string) => void): () => void;
+  /**
+   * The input histogram of the image, once per image change (§4.2). Returns an
+   * unsubscribe.
+   */
+  onHistogram(listener: (bins: Uint32Array) => void): () => void;
   dispose(): void;
 }
+
+/** Sent when the caller does not know which tiles are blank. */
+const NO_EMPTY_TILES = new Uint8Array(0);
 
 export function createEngineClient(): EngineClient {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -42,6 +55,7 @@ export function createEngineClient(): EngineClient {
 
   const frameListeners = new Set<(frame: EngineFrame) => void>();
   const errorListeners = new Set<(message: string) => void>();
+  const histogramListeners = new Set<(bins: Uint32Array) => void>();
 
   const emitError = (message: string): void => {
     for (const listener of [...errorListeners]) listener(message);
@@ -65,6 +79,14 @@ export function createEngineClient(): EngineClient {
         cellCount: message.cellCount,
       };
       for (const listener of [...frameListeners]) listener(frame);
+      return;
+    }
+
+    if (message.type === 'histogram') {
+      // Not order-sensitive like a frame: a histogram describes the pixels of one
+      // image, and an older message carries the same bins as the newest one for
+      // that image, so a late one cannot make it wrong.
+      for (const listener of [...histogramListeners]) listener(message.bins);
       return;
     }
 
@@ -92,6 +114,20 @@ export function createEngineClient(): EngineClient {
       post({ type: 'setImage', assetId, bitmap }, [bitmap]);
     },
 
+    setGlyphs(glyphs) {
+      // Like `setImage`: no requestId, the frame that follows is current.
+      if (!glyphs) {
+        post({ type: 'setGlyphs', key: null });
+        return;
+      }
+      post({
+        type: 'setGlyphs',
+        key: glyphs.key,
+        order: glyphs.order,
+        emptyTiles: glyphs.emptyTiles ?? NO_EMPTY_TILES,
+      });
+    },
+
     setProject(project) {
       requestId += 1;
       post({ type: 'setProject', project, requestId });
@@ -111,11 +147,19 @@ export function createEngineClient(): EngineClient {
       };
     },
 
+    onHistogram(listener) {
+      histogramListeners.add(listener);
+      return () => {
+        histogramListeners.delete(listener);
+      };
+    },
+
     dispose() {
       if (disposed) return;
       disposed = true;
       frameListeners.clear();
       errorListeners.clear();
+      histogramListeners.clear();
       worker.onmessage = null;
       worker.onerror = null;
       worker.onmessageerror = null;

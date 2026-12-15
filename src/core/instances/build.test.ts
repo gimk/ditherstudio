@@ -12,12 +12,20 @@ import {
   INSTANCE_FIELD,
   INSTANCE_STRIDE,
   SHAPE_CIRCLE,
+  SHAPE_GLYPH,
   SHAPE_LINE,
   SHAPE_RING,
   SHAPE_SQUARE,
 } from './types';
 
 const WHITE: Color = { r: 1, g: 1, b: 1, a: 1 };
+
+const GLYPHS: Layer['content'] = {
+  type: 'glyphs',
+  chars: ' .:-=+*#%@',
+  font: { family: 'monospace' },
+  order: 'coverage',
+};
 
 /** A 2 × 2 grid of 10 × 10 cells, centres at (5,5), (15,5), (5,15), (15,15). */
 function cells(count = 4): CellBuffer {
@@ -303,3 +311,122 @@ function mapExpr(id: string): import('../document/types').Expr {
     ],
   };
 }
+
+describe('buildInstances, glyph content', () => {
+  /** Four tiles, in ink order: 10 is the lightest, 13 the darkest. */
+  const order = Int32Array.from([10, 11, 12, 13]);
+
+  it('picks the tile from `choice`, 0 to 1 across the ordering', () => {
+    const layer = layerWith({}, GLYPHS);
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels(), undefined, {
+      glyphOrder: order,
+    });
+
+    expect(buffer.count).toBe(4);
+    // Default choice is 0: the least-ink tile.
+    for (let i = 0; i < 4; i += 1) {
+      expect(field(buffer, i, 'p0')).toBe(SHAPE_GLYPH);
+      expect(field(buffer, i, 'setIndex')).toBe(10);
+      expect(field(buffer, i, 'p1')).toBe(0);
+    }
+
+    const half = layerWith({ choice: constant(0.5) }, GLYPHS);
+    const middle = buildInstances(projectWith(half), half, cells(), samples(), channels(), undefined, {
+      glyphOrder: order,
+    });
+    // floor(0.5 × 4) = rank 2.
+    expect(field(middle, 0, 'setIndex')).toBe(12);
+
+    const full = layerWith({ choice: constant(1) }, GLYPHS);
+    const last = buildInstances(projectWith(full), full, cells(), samples(), channels(), undefined, {
+      glyphOrder: order,
+    });
+    // 1.0 is the last tile, not one past it.
+    expect(field(last, 0, 'setIndex')).toBe(13);
+
+    const over = layerWith({ choice: constant(1.5) }, GLYPHS);
+    const clamped = buildInstances(projectWith(over), over, cells(), samples(), channels(), undefined, {
+      glyphOrder: order,
+    });
+    expect(field(clamped, 0, 'setIndex')).toBe(13);
+  });
+
+  it('reads a choice link per cell', () => {
+    const brightness = Float32Array.from([0, 0.3, 0.6, 0.9]);
+    const layer = layerWith(
+      { choice: { kind: 'link', expr: { op: 'channel', id: 'brightness' } } },
+      GLYPHS,
+    );
+    const buffer = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(),
+      channels({ brightness }),
+      undefined,
+      { glyphOrder: order },
+    );
+
+    expect([0, 1, 2, 3].map((i) => field(buffer, i, 'setIndex'))).toEqual([10, 11, 12, 13]);
+  });
+
+  it('skips the cells whose tile has no ink', () => {
+    const layer = layerWith({ choice: constant(0.5) }, GLYPHS);
+    const emptyTiles = new Uint8Array(14);
+    emptyTiles[12] = 1;
+
+    const buffer = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(),
+      channels(),
+      undefined,
+      { glyphOrder: order, emptyTiles },
+    );
+    // Every cell chose tile 12, which is blank: nothing to draw.
+    expect(buffer.count).toBe(0);
+
+    // A blank *other* tile changes nothing.
+    const other = new Uint8Array(14);
+    other[10] = 1;
+    const kept = buildInstances(
+      projectWith(layer),
+      layer,
+      cells(),
+      samples(),
+      channels(),
+      undefined,
+      { glyphOrder: order, emptyTiles: other },
+    );
+    expect(kept.count).toBe(4);
+  });
+
+  it('emits no instances while the atlas is not ready', () => {
+    const layer = layerWith({}, GLYPHS);
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels());
+    expect(buffer.count).toBe(0);
+    expect(buffer.drawOrder.length).toBeGreaterThanOrEqual(4);
+
+    const empty = buildInstances(projectWith(layer), layer, cells(), samples(), channels(), buffer, {
+      glyphOrder: new Int32Array(0),
+    });
+    expect(empty.count).toBe(0);
+
+    // No error either: the layer is simply not drawn yet.
+    expect(() =>
+      buildInstances(projectWith(layer), layer, cells(), samples(), channels(), undefined, {
+        glyphOrder: null,
+      }),
+    ).not.toThrow();
+  });
+
+  it('leaves shape content alone when an atlas is present', () => {
+    const layer = layerWith({}, { type: 'shape', shape: 'circle' });
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels(), undefined, {
+      glyphOrder: order,
+    });
+    expect(field(buffer, 0, 'p0')).toBe(SHAPE_CIRCLE);
+    expect(field(buffer, 0, 'setIndex')).toBe(0);
+  });
+});

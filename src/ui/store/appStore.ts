@@ -188,6 +188,16 @@ export interface UiState {
   cropEditing: boolean;
   /** A file is being dragged over the viewport. */
   dropping: boolean;
+  /**
+   * 256-bin histogram of the adjusted image's perceptual lightness, for the
+   * levels widget (§4.2).
+   *
+   * Here rather than in the document because it is derived from the working
+   * image: it is neither undoable nor worth persisting, and it changes size with
+   * the source. `undefined` means "not sampled yet" — the widget still draws,
+   * it just has no bars and cannot run auto levels.
+   */
+  imageHistogram: Uint32Array | undefined;
 }
 
 export function createDefaultUiState(): UiState {
@@ -197,6 +207,7 @@ export function createDefaultUiState(): UiState {
     message: null,
     cropEditing: false,
     dropping: false,
+    imageHistogram: undefined,
   };
 }
 

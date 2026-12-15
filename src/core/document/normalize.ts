@@ -445,15 +445,37 @@ export function normalizeSource(input: unknown): SourceSpec {
   return source;
 }
 
-const ADJUST_NUMBER_KEYS = [
-  'exposure',
-  'contrast',
-  'gamma',
-  'blur',
-  'sharpen',
-  'denoise',
-  'saturation',
-] as const;
+/**
+ * Every adjustable number with the range its slider covers (`AdjustSpec`).
+ *
+ * Clamping here rather than at render time is what keeps `adjust` a value that
+ * is either absent or usable: a hand-edited file with `brightness: 4000` becomes
+ * 100, not a slider pinned past its end while the document disagrees with it.
+ */
+type AdjustNumberKey =
+  | 'brightness'
+  | 'contrast'
+  | 'shadows'
+  | 'highlights'
+  | 'saturation'
+  | 'blur'
+  | 'sharpen'
+  | 'denoise';
+
+const ADJUST_RANGES: ReadonlyArray<readonly [AdjustNumberKey, number, number]> = [
+  ['brightness', -100, 100],
+  ['contrast', -100, 100],
+  ['shadows', -100, 100],
+  ['highlights', -100, 100],
+  ['saturation', -100, 100],
+  ['blur', 0, 10],
+  ['sharpen', 0, 100],
+  ['denoise', 0, 100],
+];
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
 
 function isPoint(v: unknown): v is [number, number] {
   return (
@@ -466,27 +488,45 @@ function isPoint(v: unknown): v is [number, number] {
   );
 }
 
+/**
+ * Levels as `applyLevels` and the levels widget read them: three 0–255 points.
+ *
+ * The ordering is repaired rather than rejected — black swaps with white when
+ * they cross, and mid is pushed between them — because the tone maths would
+ * otherwise silently invert the image on a file that was only mistyped. A
+ * missing mid defaults to the midpoint of the other two, not to 128: on a
+ * stretched range 128 is not the middle, and the gamma would jump.
+ */
 export function normalizeLevels(input: unknown): LevelsSpec {
   const o = isObj(input) ? input : {};
-  return {
-    inLow: num(o.inLow, 0),
-    inHigh: num(o.inHigh, 1),
-    gamma: num(o.gamma, 1),
-    outLow: num(o.outLow, 0),
-    outHigh: num(o.outHigh, 1),
-  };
+  let black = clamp(num(o.black, 0), 0, 255);
+  let white = clamp(num(o.white, 255), 0, 255);
+  if (black > white) {
+    const swap = black;
+    black = white;
+    white = swap;
+  }
+  const mid = clamp(num(o.mid, (black + white) / 2), black, white);
+  return { black, mid, white };
 }
 
 export function normalizeAdjust(input: unknown): AdjustSpec {
   const o = isObj(input) ? input : {};
   const out: AdjustSpec = {};
-  for (const key of ADJUST_NUMBER_KEYS) {
+  for (const [key, min, max] of ADJUST_RANGES) {
     const v = o[key];
-    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = clamp(v, min, max);
   }
   if (typeof o.invert === 'boolean') out.invert = o.invert;
   if (Array.isArray(o.toneCurve)) {
-    const points = o.toneCurve.filter(isPoint).map((p): [number, number] => [p[0], p[1]]);
+    // Clamped to the 0–1 box the curve editor draws in, sorted so the spline
+    // reads the points in the order it expects. A single control point is kept:
+    // it means "flat", which is a legitimate curve, and dropping it would make
+    // the section snap back to neutral on reload.
+    const points = o.toneCurve
+      .filter(isPoint)
+      .map((p): [number, number] => [clamp(p[0], 0, 1), clamp(p[1], 0, 1)])
+      .sort((a, b) => a[0] - b[0]);
     if (points.length > 0) out.toneCurve = points;
   }
   if (isObj(o.levels)) out.levels = normalizeLevels(o.levels);

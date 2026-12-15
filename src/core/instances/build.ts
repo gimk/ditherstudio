@@ -16,12 +16,13 @@ import type { Color, Layer, Project, PropValue, PropertyId } from '../document/t
 import type { CellBuffer } from '../grid/types';
 import type { CellSamples } from '../sampling/sample';
 import type { ChannelStore, ColorField } from '../channels/compute';
-import { brightnessOf, createEvalCache, evaluate, type EvalCache } from '../expr/evaluate';
+import { brightnessOf, createEvalCache, evaluate, type EvalContext } from '../expr/evaluate';
 import {
   createInstanceBuffer,
   INSTANCE_FIELD,
   INSTANCE_STRIDE,
   SHAPE_CIRCLE,
+  SHAPE_GLYPH,
   SHAPE_LINE,
   SHAPE_RING,
   SHAPE_SQUARE,
@@ -41,6 +42,7 @@ const DEFAULT_RING_THICKNESS = 0.3;
 /** Line thickness when nothing drives it, as a fraction of the cell height. */
 const DEFAULT_LINE_THICKNESS = 0.2;
 
+
 export interface BuildInstancesOptions {
   /**
    * First record to write, so the engine can keep instance 0 for the canvas
@@ -48,6 +50,33 @@ export interface BuildInstancesOptions {
    * result includes it.
    */
   startIndex?: number;
+  /**
+   * The glyph atlas, in ink order: `order[rank]` is the atlas tile index of
+   * rank `rank`, rank 0 being the least ink (§4.6, "auto ordering").
+   *
+   * `null` or absent means the atlas is not ready. A glyph layer then emits no
+   * instances at all rather than guessing — an empty frame for a moment is
+   * honest, a frame of wrong characters is not.
+   */
+  glyphOrder?: Int32Array | null;
+  /**
+   * One flag per atlas tile: 1 = the tile has no ink (§4.6).
+   *
+   * A cell whose chosen glyph is blank draws nothing, so skipping it saves the
+   * fill rate of an invisible quad. Absent means "unknown, draw everything".
+   */
+  emptyTiles?: Uint8Array | null;
+}
+
+/**
+ * Glyph content: the atlas tiles to choose from, and the property that chooses.
+ */
+interface GlyphSet {
+  order: Int32Array;
+  emptyTiles: Uint8Array | null;
+  choice: NumberSource;
+  /** Number of tiles, i.e. the span `choice` maps over. */
+  n: number;
 }
 
 /** A property read as one number per cell. */
@@ -89,9 +118,16 @@ export function buildInstances(
   for (const knob of project.knobs) knobs[knob.id] = knob.value;
 
   // One cache for the whole layer: two properties that share a sub-expression
-  // evaluate it once (§5.2).
-  const cache: EvalCache = createEvalCache();
-  const ctx = { channels, count, knobs, cache };
+  // evaluate it once (§5.2), and a derived channel two properties read is
+  // evaluated once as well (§4.5).
+  const ctx: ReadContext = {
+    channels,
+    count,
+    knobs,
+    cells,
+    derived: project.channels,
+    cache: createEvalCache(),
+  };
 
   const props = layer.props;
   const readNumber = (id: PropertyId, fallback: number): NumberSource =>
@@ -114,6 +150,13 @@ export function buildInstances(
   const shape = shapeFor(layer, readNumber);
   const layerOpacity = Number.isFinite(layer.opacity) ? Math.max(0, layer.opacity) : 1;
 
+  // A glyph layer with no atlas yet draws nothing: no instances, no error (§4.6).
+  const isGlyphs = layer.content.type === 'glyphs';
+  const glyphs: GlyphSet | null = isGlyphs
+    ? glyphSet(readNumber('choice', 0), options.glyphOrder ?? null, options.emptyTiles ?? null)
+    : null;
+  if (isGlyphs && !glyphs) return buffer;
+
   let drawn = start;
   for (let i = 0; i < count; i += 1) {
     // Coverage 0 is a cell that lies outside the framed source; alpha 0 is a
@@ -122,6 +165,20 @@ export function buildInstances(
     const sampleAlpha = samples.a[i];
     if (!(sampleAlpha > ALPHA_EPSILON)) continue;
     if (visible.field ? !(visible.field[i] > 0.5) : visible.constant < 0.5) continue;
+
+    // Glyph choice: `choice` 0–1 maps over the ink ordering, 1.0 being the last
+    // (darkest) tile. A blank tile is skipped outright: the shader would draw
+    // nothing, so the quad would only cost fill rate.
+    let setIndex = 0;
+    let shapeId = shape.id;
+    let shapeParam = shape.param.field ? shape.param.field[i] : shape.param.constant;
+    if (glyphs) {
+      const tile = glyphTile(glyphs, glyphs.choice.field ? glyphs.choice.field[i] : glyphs.choice.constant);
+      if (tile < 0) continue;
+      setIndex = tile;
+      shapeId = SHAPE_GLYPH;
+      shapeParam = 0;
+    }
 
     const base = drawn * INSTANCE_STRIDE;
 
@@ -153,17 +210,15 @@ export function buildInstances(
     buffer.data[base + INSTANCE_FIELD.g] = color.field ? color.field.g[i] : color.g;
     buffer.data[base + INSTANCE_FIELD.b] = color.field ? color.field.b[i] : color.b;
     buffer.data[base + INSTANCE_FIELD.a] = alpha;
-    buffer.data[base + INSTANCE_FIELD.setIndex] = 0;
+    buffer.data[base + INSTANCE_FIELD.setIndex] = setIndex;
     buffer.data[base + INSTANCE_FIELD.strokeW] = strokeWidth.field
       ? strokeWidth.field[i]
       : strokeWidth.constant;
     buffer.data[base + INSTANCE_FIELD.sr] = strokeColor.field ? strokeColor.field.r[i] : strokeColor.r;
     buffer.data[base + INSTANCE_FIELD.sg] = strokeColor.field ? strokeColor.field.g[i] : strokeColor.g;
     buffer.data[base + INSTANCE_FIELD.sb] = strokeColor.field ? strokeColor.field.b[i] : strokeColor.b;
-    buffer.data[base + INSTANCE_FIELD.p0] = shape.id;
-    buffer.data[base + INSTANCE_FIELD.p1] = shape.param.field
-      ? shape.param.field[i]
-      : shape.param.constant;
+    buffer.data[base + INSTANCE_FIELD.p0] = shapeId;
+    buffer.data[base + INSTANCE_FIELD.p1] = shapeParam;
 
     buffer.drawOrder[drawn] = drawn;
     drawn += 1;
@@ -215,12 +270,8 @@ export function backgroundInstanceCount(project: Project): number {
 /* Property readers                                                          */
 /* -------------------------------------------------------------------------- */
 
-interface ReadContext {
-  channels: ChannelStore;
-  count: number;
-  knobs: Record<string, number>;
-  cache: EvalCache;
-}
+/** Exactly what `evaluate` needs from this file; see `EvalContext`. */
+type ReadContext = EvalContext;
 
 /** The value of a constant property as a number, whatever its stored type. */
 function constantNumber(value: number | Color | boolean): number {
@@ -286,6 +337,42 @@ function visibleSource(value: PropValue | undefined, ctx: ReadContext): NumberSo
   const field = evaluate(value.expr, ctx);
   if (isColorField(field)) return { constant: 0, field: brightnessOf(field) };
   return { constant: 0, field };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Glyphs                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The atlas ordering, or null when it is not ready yet (§4.6).
+ *
+ * An empty order counts as not ready: nothing to choose from, so nothing to draw.
+ */
+function glyphSet(
+  choice: NumberSource,
+  order: Int32Array | null,
+  emptyTiles: Uint8Array | null,
+): GlyphSet | null {
+  if (!order || order.length === 0) return null;
+  return { order, emptyTiles: emptyTiles && emptyTiles.length > 0 ? emptyTiles : null, choice, n: order.length };
+}
+
+/**
+ * The atlas tile for one cell, or -1 when the cell draws nothing.
+ *
+ * `choice` 0–1 maps over the ordering: 0 is the least-ink tile, 1.0 the last
+ * one, and anything outside 0–1 clamps to an end. A tile flagged blank in
+ * `emptyTiles` is -1, because there is nothing to draw.
+ */
+function glyphTile(glyphs: GlyphSet, choice: number): number {
+  const value = Number.isFinite(choice) ? choice : 0;
+  const raw = Math.floor(value * glyphs.n);
+  const rank = raw < 0 ? 0 : raw > glyphs.n - 1 ? glyphs.n - 1 : raw;
+  const tile = glyphs.order[rank];
+  if (tile < 0) return -1;
+  const empty = glyphs.emptyTiles;
+  if (empty && tile < empty.length && empty[tile] === 1) return -1;
+  return tile;
 }
 
 /* -------------------------------------------------------------------------- */

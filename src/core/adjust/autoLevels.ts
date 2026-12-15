@@ -1,12 +1,12 @@
 /**
  * Automatic black and white points from a luminance histogram.
  *
- * The histogram comes from processRasterFrame, sampled at the one point in the
- * pipeline where it is the actual input to the levels stage: after the spatial
- * filters and the tone curve, before levels itself. Because nothing downstream
- * of that point feeds back upstream of it, the reading does not move when the
- * levels it produced are applied -- pressing AUTO twice is a no-op rather than
- * a second stretch.
+ * The histogram comes from the adjusted working image (`computeLightnessHistogram`
+ * in `applyAdjust.ts`), sampled at the one point in the pipeline where it is the
+ * actual input to the levels stage: after the spatial filters and the tone curve,
+ * before levels itself. Because nothing downstream of that point feeds back
+ * upstream of it, the reading does not move when the levels it produced are
+ * applied -- pressing AUTO twice is a no-op rather than a second stretch.
  */
 
 export interface AutoLevelsResult {
@@ -17,14 +17,15 @@ export interface AutoLevelsResult {
 }
 
 /**
- * Percentile of cells discarded at each end before the endpoint is taken.
+ * Percentile of the counted pixels discarded at each end before the endpoint
+ * is taken.
  * Photoshop's own auto correction defaults to the same figure.
  */
 export const DEFAULT_AUTO_LEVELS_CLIP = 0.1;
 
 /**
  * Narrowest span, in histogram bins, that is worth stretching. Below this the
- * image genuinely has no tonal range -- a flat fill, a two-cell grid, a frame
+ * image genuinely has no tonal range -- a flat fill, a two-tone icon, a frame
  * that is entirely transparent -- and stretching it just amplifies whatever
  * noise is present into full contrast.
  */
@@ -46,8 +47,8 @@ export function computeAutoLevels(
    * dead black pixel is enough to pin an endpoint at the extreme, and then the
    * button appears to do nothing on exactly the images that most need it.
    *
-   * Rounded down so the budget is only ever spent on cells that genuinely
-   * exist: on a small grid the fractional budget is below one cell, the
+   * Rounded down so the budget is only ever spent on pixels that genuinely
+   * exist: on a small image the fractional budget is below one pixel, the
    * threshold lands at zero, and the walk stops at the first populated bin --
    * which is the true min, and correct, because there is no tail to trim.
    */

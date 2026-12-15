@@ -71,11 +71,13 @@ export const INSTANCE_BYTE_STRIDE = INSTANCE_STRIDE * 4;
  * | 1  | circle | unused                                      |
  * | 2  | ring   | thickness, a fraction of the outer radius    |
  * | 3  | line   | thickness, a fraction of `sy`                |
+ * | 4  | glyph  | unused; the atlas tile is `setIndex`         |
  */
 export const SHAPE_SQUARE = 0;
 export const SHAPE_CIRCLE = 1;
 export const SHAPE_RING = 2;
 export const SHAPE_LINE = 3;
+export const SHAPE_GLYPH = 4;
 
 export type ShapeId =
   | typeof SHAPE_SQUARE

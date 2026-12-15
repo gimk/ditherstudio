@@ -205,26 +205,46 @@ export interface SourceSpec {
 /* Adjust (§4.2)                                                              */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Three-point levels, the way `applyLevels` and the levels widget already use
+ * them: input points on the 0–255 scale, not 0–1.
+ *
+ * `mid` is where the input's midpoint is mapped, so mid < half of black–white
+ * lightens and mid above it darkens. The engine clamps the ordering, so a
+ * document that stores `black > white` still renders; the editor prevents it.
+ */
 export interface LevelsSpec {
-  inLow: number;
-  inHigh: number;
-  gamma: number;
-  outLow: number;
-  outHigh: number;
+  black: number; // 0–255
+  mid: number; // 0–255
+  white: number; // 0–255
 }
 
-/** Image-level tone and filters, applied before sampling. All fields optional. */
+/**
+ * Image-level tone and filters, applied to the working image before sampling
+ * (`rework-plan.md` §4.2). **Every field is optional and absent means neutral**,
+ * so `adjust: {}` is the default and an old file keeps its look.
+ *
+ * Ranges are the ones the sliders and the tone maths use:
+ *
+ * - `brightness`, `contrast`, `shadows`, `highlights`, `saturation`: −100…100
+ * - `blur`: 0–10, in working-image pixels at a 1024 px long edge (the radius is
+ *   scaled with the image, so the look does not change with resolution)
+ * - `sharpen`, `denoise`: 0–100
+ * - `toneCurve`: control points in 0–1, both axes
+ */
 export interface AdjustSpec {
-  exposure?: number;
+  brightness?: number;
   contrast?: number;
-  gamma?: number;
+  /** Control points, `[x, y]` in 0–1. Under two points the curve is neutral. */
+  toneCurve?: [number, number][];
+  levels?: LevelsSpec;
+  shadows?: number;
+  highlights?: number;
   invert?: boolean;
+  saturation?: number;
   blur?: number;
   sharpen?: number;
   denoise?: number;
-  saturation?: number;
-  toneCurve?: [number, number][];
-  levels?: LevelsSpec;
 }
 
 /* -------------------------------------------------------------------------- */

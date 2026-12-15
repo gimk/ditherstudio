@@ -6516,3 +6516,114 @@ select:disabled {
 .rework-picker .rework-hint {
   margin: 2px 0 6px;
 }
+
+/* Glyphs, quantize, derived channels (rework-plan.md §4.5, §4.6, §5.1) ----- */
+
+.rework-charsets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin: 4px 0 8px;
+}
+
+.rework-charset-btn {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-height: 0;
+  padding: 3px 5px;
+  overflow: hidden;
+  text-align: left;
+}
+
+.rework-charset-sample {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 12px;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.rework-charset-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  line-height: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rework-charset-btn:hover .rework-charset-name {
+  color: var(--text-muted);
+}
+
+.rework-text-field {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.rework-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.rework-quantize {
+  margin: 2px 0 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-color);
+}
+
+.rework-quantize-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px;
+}
+
+.rework-quantize-params {
+  margin: 2px 0 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  background-color: var(--bg-control);
+}
+
+.rework-channel {
+  margin-bottom: 10px;
+  padding: 6px 7px 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+}
+
+.rework-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--accent);
+  border-radius: 2px;
+  color: var(--text-primary);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+/* The dither stepper is built for a full sidebar; in the narrow quantize block
+   it has to shrink instead of pushing the dice button out of the panel. */
+.rework-quantize-body .control-cluster {
+  min-width: 0;
+  flex: 1;
+}
+
+.rework-quantize-body .stepper-select {
+  width: auto;
+  min-width: 110px;
+  flex: 1 1 110px;
+}

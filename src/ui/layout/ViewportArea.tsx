@@ -7,11 +7,12 @@
  * viewport. Nothing here holds a copy of the document.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 
-import type { Color } from '../../render/renderer';
+import type { GlyphInput } from '../../engine/messages';
 import type { FrameTimings } from '../../engine/pipeline';
+import type { Color } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
 import { useAppStore, useUiState } from '../store/appStore';
 import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
@@ -19,6 +20,7 @@ import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
 import { CropEditor } from './CropEditor';
 import { Viewport } from './Viewport';
 import { useEngine } from './useEngine';
+import { useGlyphAtlas } from './useGlyphAtlas';
 
 /**
  * The surround around the document, from `terminal.css` (`--bg-primary`). The
@@ -45,6 +47,7 @@ export function statusLine(cellCount: number, timings: FrameTimings | null): str
   const stages = [
     ['image', timings.image],
     ['grid', timings.grid],
+    ['adjust', timings.adjust],
     ['sample', timings.sample],
     ['bind', timings.bind],
   ] as const;
@@ -56,7 +59,29 @@ export function statusLine(cellCount: number, timings: FrameTimings | null): str
 export const ViewportArea: React.FC = () => {
   const app = useAppStore();
   const update = useUpdateProject();
-  const engine = useEngine();
+
+  /**
+   * The glyph atlas of the current content, or the previous one while a new set
+   * is being built (§4.6). It reaches the engine and the renderer from here
+   * because it is neither document state nor engine state: it is what a font pass
+   * makes out of the document's characters.
+   */
+  const glyphs = useGlyphAtlas();
+  const glyphInput = useMemo<GlyphInput | null>(() => {
+    const { atlas, order, key } = glyphs;
+    if (!atlas || !order) return null;
+    // One flag per tile: a cell that lands on a blank glyph draws nothing, so the
+    // instances stage can skip it instead of emitting an invisible quad.
+    const emptyTiles = new Uint8Array(atlas.glyphs.length);
+    for (let tile = 0; tile < atlas.glyphs.length; tile += 1) {
+      if (atlas.glyphs[tile].coverage === 0) emptyTiles[tile] = 1;
+    }
+    return { key, order, emptyTiles };
+  }, [glyphs]);
+
+  // `ready` false holds the last frame while the atlas builds: a glyph layer with
+  // no tiles would paint an empty canvas, which reads as a flash.
+  const engine = useEngine(glyphInput, { ready: glyphs.ready });
 
   const assetId = useDocumentSlice((project) => project.source.assetId);
   const crop = useDocumentSlice((project) => project.source.crop);
@@ -134,6 +159,7 @@ export const ViewportArea: React.FC = () => {
     >
       <Viewport
         instances={engine.instances}
+        glyphAtlas={glyphs.atlas}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}
         background={SURROUND}

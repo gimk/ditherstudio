@@ -48,3 +48,20 @@ export const CHARSETS: CharsetOption[] = [
   // --- Stylistic ---
   { id: 'hex', name: 'Hex Rain', chars: ' 0123456789ABCDEF' },
 ];
+
+/** Id of the preset a new glyph set starts from (§4.6: "Classic Density"). */
+export const DEFAULT_CHARSET_ID = 'standard';
+
+/** The preset with this id, or undefined. Recipes and the panel both look one up. */
+export function findCharset(id: string): CharsetOption | undefined {
+  return CHARSETS.find((option) => option.id === id);
+}
+
+/**
+ * The characters of a preset, with the default preset standing in for an id this
+ * build does not know — a recipe or a saved file from a build with other presets
+ * must still produce a usable glyph set.
+ */
+export function charsetChars(id: string): string {
+  return (findCharset(id) ?? findCharset(DEFAULT_CHARSET_ID))?.chars ?? '';
+}

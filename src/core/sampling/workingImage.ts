@@ -187,3 +187,110 @@ function boxDownscale(
   }
   return out;
 }
+
+/**
+ * A smaller copy of a working image, by the same box filter as `boxDownscale`
+ * (§4.2: the Adjust stage runs on a copy matched to the grid, not on the full
+ * working image).
+ *
+ * The input is already linear and premultiplied, so the average is a plain
+ * weighted sum of the four planes — no linearization, no alpha handling. Two
+ * passes, horizontal then vertical, so the cost is one pass over the pixels per
+ * axis instead of one over the source per target pixel.
+ *
+ * `targetLongEdge` at or above the current long edge returns **the same object**:
+ * there is nothing to downscale, and the caller's identity-based caches stay
+ * valid.
+ */
+export function downscaleWorkingImage(img: WorkingImage, targetLongEdge: number): WorkingImage {
+  const longEdge = Math.max(img.width, img.height);
+  const target = Math.round(targetLongEdge);
+  if (!Number.isFinite(target) || target <= 0) return img;
+  if (target >= longEdge) return img;
+
+  const ratio = target / longEdge;
+  const width = Math.max(1, Math.round(img.width * ratio));
+  const height = Math.max(1, Math.round(img.height * ratio));
+  if (width >= img.width && height >= img.height) return img;
+
+  const src = img.data;
+  const tmp = new Float32Array(width * img.height * 4);
+
+  // Horizontal: the source columns each target column touches, computed once
+  // because the spans repeat on every row.
+  const xScale = img.width / width;
+  const xFrom = new Int32Array(width);
+  const xTo = new Int32Array(width);
+  for (let tx = 0; tx < width; tx += 1) {
+    const start = tx * xScale;
+    xFrom[tx] = Math.max(0, Math.floor(start));
+    xTo[tx] = Math.min(img.width, Math.ceil(start + xScale));
+  }
+
+  for (let y = 0; y < img.height; y += 1) {
+    const row = y * img.width * 4;
+    const outRow = y * width * 4;
+    for (let tx = 0; tx < width; tx += 1) {
+      const start = tx * xScale;
+      const end = start + xScale;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let weight = 0;
+      for (let sx = xFrom[tx]; sx < xTo[tx]; sx += 1) {
+        const w = Math.min(end, sx + 1) - Math.max(start, sx);
+        if (w <= 0) continue;
+        const o = row + sx * 4;
+        r += src[o] * w;
+        g += src[o + 1] * w;
+        b += src[o + 2] * w;
+        a += src[o + 3] * w;
+        weight += w;
+      }
+      const d = outRow + tx * 4;
+      if (weight > 0) {
+        const inv = 1 / weight;
+        tmp[d] = r * inv;
+        tmp[d + 1] = g * inv;
+        tmp[d + 2] = b * inv;
+        tmp[d + 3] = a * inv;
+      }
+    }
+  }
+
+  // Vertical: same idea on the intermediate rows.
+  const out = new Float32Array(width * height * 4);
+  const yScale = img.height / height;
+  const yFrom = new Int32Array(height);
+  const yTo = new Int32Array(height);
+  for (let ty = 0; ty < height; ty += 1) {
+    const start = ty * yScale;
+    yFrom[ty] = Math.max(0, Math.floor(start));
+    yTo[ty] = Math.min(img.height, Math.ceil(start + yScale));
+  }
+
+  const rowLength = width * 4;
+  for (let ty = 0; ty < height; ty += 1) {
+    const start = ty * yScale;
+    const end = start + yScale;
+    const outRow = ty * rowLength;
+    // The overlaps of the rows in the span do not sum to 1 unless the span is
+    // exactly `yScale` wide, and they are clipped at the first and last row, so
+    // the divisor is what was accumulated rather than `yScale`.
+    let weight = 0;
+    for (let sy = yFrom[ty]; sy < yTo[ty]; sy += 1) {
+      const w = Math.min(end, sy + 1) - Math.max(start, sy);
+      if (w <= 0) continue;
+      const row = sy * rowLength;
+      for (let i = 0; i < rowLength; i += 1) out[outRow + i] += tmp[row + i] * w;
+      weight += w;
+    }
+    if (weight > 0 && weight !== 1) {
+      const inv = 1 / weight;
+      for (let i = 0; i < rowLength; i += 1) out[outRow + i] *= inv;
+    }
+  }
+
+  return { width, height, scale: img.scale * (width / img.width), data: out };
+}

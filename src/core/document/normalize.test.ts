@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDefaultLayer, createDefaultProject } from './defaults';
-import { MIGRATIONS, normalizeProject } from './normalize';
+import { MIGRATIONS, normalizeLevels, normalizeProject } from './normalize';
 
 describe('normalizeProject', () => {
   it('gives the default project for non-objects', () => {
@@ -38,7 +38,7 @@ describe('normalizeProject', () => {
     const project = normalizeProject({
       version: 'two',
       source: { kind: 7, assetId: 42, framing: { fit: 'squash', scale: 'big', flipX: 'yes' } },
-      adjust: { exposure: 'bright', invert: 1, toneCurve: 'nope', levels: 3 },
+      adjust: { brightness: 'bright', invert: 1, toneCurve: 'nope', levels: 3 },
       canvas: { width: 'wide', height: null, background: 'black' },
       knobs: 'four',
       channels: {},
@@ -69,27 +69,103 @@ describe('normalizeProject', () => {
   it('keeps the valid parts of adjust, including levels and the tone curve', () => {
     const project = normalizeProject({
       adjust: {
-        exposure: 0.5,
+        brightness: 0.5,
+        contrast: 20,
         invert: true,
         blur: 2,
+        sharpen: 40,
+        denoise: 15,
+        shadows: -10,
+        highlights: 30,
+        saturation: 12,
         toneCurve: [
           [0, 0],
           [0.5, 0.7],
         ],
-        levels: { inLow: 0.1, inHigh: 0.9 },
+        levels: { black: 10, mid: 140, white: 250 },
       },
     });
 
     expect(project.adjust).toEqual({
-      exposure: 0.5,
+      brightness: 0.5,
+      contrast: 20,
       invert: true,
       blur: 2,
+      sharpen: 40,
+      denoise: 15,
+      shadows: -10,
+      highlights: 30,
+      saturation: 12,
       toneCurve: [
         [0, 0],
         [0.5, 0.7],
       ],
-      levels: { inLow: 0.1, inHigh: 0.9, gamma: 1, outLow: 0, outHigh: 1 },
+      levels: { black: 10, mid: 140, white: 250 },
     });
+  });
+
+  it('clamps every adjust range to its slider', () => {
+    const project = normalizeProject({
+      adjust: {
+        brightness: 4000,
+        contrast: -4000,
+        shadows: -1e9,
+        highlights: 1e9,
+        saturation: 250,
+        blur: 40,
+        sharpen: -5,
+        denoise: 1000,
+      },
+    });
+
+    expect(project.adjust).toEqual({
+      brightness: 100,
+      contrast: -100,
+      shadows: -100,
+      highlights: 100,
+      saturation: 100,
+      blur: 10,
+      sharpen: 0,
+      denoise: 100,
+    });
+  });
+
+  it('repairs levels ordering and keeps them on the 0-255 scale', () => {
+    expect(normalizeLevels({ black: 200, mid: 900, white: 40 })).toEqual({
+      black: 40,
+      mid: 200,
+      white: 200,
+    });
+    // No mid: the middle of the range, not the fixed 128.
+    expect(normalizeLevels({ black: 100, white: 200 })).toEqual({ black: 100, mid: 150, white: 200 });
+    expect(normalizeLevels(null)).toEqual({ black: 0, mid: 127.5, white: 255 });
+    expect(normalizeLevels({ black: -20, mid: 'x', white: 999 })).toEqual({
+      black: 0,
+      mid: 127.5,
+      white: 255,
+    });
+  });
+
+  it('clamps tone curve points into the 0-1 box and sorts them', () => {
+    const project = normalizeProject({
+      adjust: {
+        toneCurve: [
+          [1.4, -0.2],
+          [0.5, 0.6],
+        ],
+      },
+    });
+    expect(project.adjust.toneCurve).toEqual([
+      [0.5, 0.6],
+      [1, 0],
+    ]);
+  });
+
+  it('drops adjust keys of the wrong type instead of defaulting them', () => {
+    const project = normalizeProject({
+      adjust: { blur: '2', sharpen: null, invert: 'yes', levels: [1, 2, 3], saturation: NaN },
+    });
+    expect(project.adjust).toEqual({});
   });
 
   it('falls back to the default grid preset for an unknown one', () => {

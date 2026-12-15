@@ -21,41 +21,46 @@ export interface LevelsValue {
 export interface LevelsEditorProps {
   value: LevelsValue;
   onChange: (next: LevelsValue) => void;
-  /** 256-bin histogram of the opaque cells, or null when none is available. */
-  histogram: Uint32Array | null;
-  histogramOpaque: number;
+  /**
+   * 256-bin histogram of the adjusted image, or `null`/absent when the engine
+   * has not sampled one yet. The widget still draws its ramp and handles; it
+   * only loses the bars and the auto-levels button.
+   */
+  histogram?: Uint32Array | null;
 }
 
-interface LevelsConfigShape {
-  levelsBlack?: number;
-  levelsMidtones?: number;
-  levelsWhite?: number;
-}
+/** Reference points of a neutral curve, used by the resets. */
+const NEUTRAL_BLACK = 0;
+const NEUTRAL_MID = 128;
+const NEUTRAL_WHITE = 255;
 
-export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, histogram, histogramOpaque }) => {
-  const config: LevelsConfigShape = { levelsBlack: value.black, levelsMidtones: value.mid, levelsWhite: value.white };
-  const onChangeConfig = (next: LevelsConfigShape) =>
-    onChange({
-      black: next.levelsBlack ?? 0,
-      mid: next.levelsMidtones ?? 128,
-      white: next.levelsWhite ?? 255,
-    });
+export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, histogram }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const [active, setActive] = useState<LevelsHandle | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const noteTimer = useRef<number | null>(null);
 
-  const black = config.levelsBlack ?? 0;
-  const mid = config.levelsMidtones ?? 128;
-  const white = config.levelsWhite ?? 255;
+  const black = value.black;
+  const mid = value.mid;
+  const white = value.white;
+
+  /*
+   * The number of pixels the histogram counted. It is the sum of the bins, so
+   * the widget does not need a second number that has to stay in step with the
+   * first: auto levels trims a percentage of the total, and a percentage of a
+   * stale count is a wrong endpoint.
+   */
+  const histogramOpaque = useMemo(() => {
+    if (!histogram) return 0;
+    let total = 0;
+    for (let i = 0; i < histogram.length; i += 1) total += histogram[i];
+    return total;
+  }, [histogram]);
 
   const midNorm = white > black ? (mid - black) / (white - black) : 0.5;
   const gamma = Math.log(0.5) / Math.log(Math.max(0.01, Math.min(0.99, midNorm)));
 
-  const isNeutral =
-    (config.levelsBlack ?? 0) === 0 &&
-    (config.levelsWhite ?? 255) === 255 &&
-    Math.abs((config.levelsMidtones ?? 128) - 128) <= 1;
+  const isNeutral = black === NEUTRAL_BLACK && white === NEUTRAL_WHITE && Math.abs(mid - NEUTRAL_MID) <= 1;
 
   const commit = (nextBlack: number, nextWhite: number, keepGamma = true) => {
     const b = Math.max(0, Math.min(245, Math.round(nextBlack)));
@@ -63,11 +68,10 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
     const m = keepGamma
       ? Math.round(b + midNorm * (w - b))
       : Math.max(b + 1, Math.min(w - 1, Math.round(mid)));
-    onChangeConfig({
-      ...config,
-      levelsBlack: b,
-      levelsWhite: w,
-      levelsMidtones: Math.max(b + 1, Math.min(w - 1, m)),
+    onChange({
+      black: b,
+      mid: Math.max(b + 1, Math.min(w - 1, m)),
+      white: w,
     });
   };
 
@@ -100,9 +104,10 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
     } else if (active === 'white') {
       commit(black, Math.max(p, black + 10));
     } else {
-      onChangeConfig({
-        ...config,
-        levelsMidtones: Math.max(black + 1, Math.min(white - 1, Math.round(p))),
+      onChange({
+        black,
+        mid: Math.max(black + 1, Math.min(white - 1, Math.round(p))),
+        white,
       });
     }
   };
@@ -127,10 +132,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
       flashNote('RESET WHITE (255)');
     } else {
       const neutralMid = Math.round((black + white) / 2);
-      onChangeConfig({
-        ...config,
-        levelsMidtones: neutralMid,
-      });
+      onChange({ black, mid: neutralMid, white });
       flashNote(`RESET MID (${neutralMid})`);
     }
   };
@@ -147,12 +149,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
   };
 
   const handleReset = () => {
-    onChangeConfig({
-      ...config,
-      levelsBlack: 0,
-      levelsMidtones: 128,
-      levelsWhite: 255,
-    });
+    onChange({ black: NEUTRAL_BLACK, mid: NEUTRAL_MID, white: NEUTRAL_WHITE });
     flashNote('RESET');
   };
 
@@ -169,11 +166,10 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
     const b = Math.max(0, Math.min(245, res.black));
     const w = Math.max(b + 10, Math.min(255, res.white));
     const m = Math.round(b + midNorm * (w - b));
-    onChangeConfig({
-      ...config,
-      levelsBlack: b,
-      levelsWhite: w,
-      levelsMidtones: Math.max(b + 1, Math.min(w - 1, m)),
+    onChange({
+      black: b,
+      mid: Math.max(b + 1, Math.min(w - 1, m)),
+      white: w,
     });
     flashNote(`AUTO: ${b} / ${w}`);
   };
@@ -317,7 +313,12 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
             type="button"
             className="btn btn-sm btn-auto-levels"
             onClick={handleAuto}
-            title="Set the black and white points from the image's own histogram, clipping 0.1% at each end"
+            disabled={histogramOpaque <= 0}
+            title={
+              histogramOpaque > 0
+                ? "Set the black and white points from the image's own histogram, clipping 0.1% at each end"
+                : 'No histogram yet: it comes from the engine once an image is loaded'
+            }
           >
             <BarChart3 size={10} />
             AUTO LEVELS

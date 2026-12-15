@@ -37,12 +37,36 @@ let latestRequest = 0;
 let running = false;
 let rerun = false;
 
+/**
+ * The image whose histogram the main thread already has (§4.2).
+ *
+ * One message per image change, not per frame: tone controls do not move the
+ * input histogram, so a slider drag must not resend the same 1 kB 60 times.
+ */
+let histogramToken: string | null = null;
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 function publishError(requestId: number, error: unknown): void {
   scope.postMessage({ type: 'error', requestId, message: messageOf(error) });
+}
+
+/**
+ * Send the input histogram when the pixels behind it are new.
+ *
+ * After the frame, so the picture appears first: the OKLab pass over a 2048 px
+ * image costs a few tens of milliseconds, and nothing on screen waits for it.
+ */
+function publishHistogram(): void {
+  const token = engine.histogramToken;
+  if (token === null || token === histogramToken) return;
+  const bins = engine.lightnessHistogram();
+  if (!bins) return;
+  histogramToken = token;
+  // Cloned by `postMessage`: the engine's array stays its own.
+  scope.postMessage({ type: 'histogram', requestId: latestRequest, bins });
 }
 
 /** Read the bitmap's pixels in linear-ready sRGB bytes, then release it. */
@@ -94,6 +118,7 @@ async function run(): Promise<void> {
           },
           [instances.buffer],
         );
+        publishHistogram();
       } catch (error) {
         // An unimplemented preset or function lands here and the worker survives.
         publishError(requestId, error);
@@ -122,7 +147,19 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
     } finally {
       // The worker owns the bitmap now; a transferred one must be closed here.
       message.bitmap.close();
+      histogramToken = null;
     }
+    void run();
+    return;
+  }
+
+  if (message.type === 'setGlyphs') {
+    // The atlas decides which tile each cell draws: a new one is a new bind.
+    engine.setGlyphs(
+      message.key === null
+        ? null
+        : { key: message.key, order: message.order, emptyTiles: message.emptyTiles },
+    );
     void run();
     return;
   }

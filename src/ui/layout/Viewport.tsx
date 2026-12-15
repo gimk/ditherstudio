@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import type { InstanceBuffer } from '../../core/instances/types';
+import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
 import { Renderer, type Color } from '../../render/renderer';
 import { fitView, panBy, zoomAt, zoomPercent, type View } from '../../render/viewport';
 
@@ -21,6 +22,11 @@ export interface ViewportProps {
   /** Content size in output units. */
   contentWidth: number;
   contentHeight: number;
+  /**
+   * The glyph SDF atlas for the current layer, from `useGlyphAtlas`. Absent or
+   * null means no glyph layer is on screen, and glyph instances draw nothing.
+   */
+  glyphAtlas?: GlyphAtlas | null;
   /** The area around the canvas. Not the document background. */
   background?: Color;
   /** No source yet: no instances, and the hint instead. */
@@ -41,6 +47,7 @@ export const Viewport: React.FC<ViewportProps> = ({
   instances,
   contentWidth,
   contentHeight,
+  glyphAtlas = null,
   background = DEFAULT_BACKGROUND,
   empty = false,
   emptyHint,
@@ -198,13 +205,20 @@ export const Viewport: React.FC<ViewportProps> = ({
     rendererRef.current?.setInstances(instances);
   }, [instances]);
 
+  // Glyphs: the atlas changes only when the character set does (see useGlyphAtlas).
+  useEffect(() => {
+    rendererRef.current?.setGlyphAtlas(glyphAtlas);
+  }, [glyphAtlas]);
+
   useEffect(() => {
     rendererRef.current?.setBackground(background);
   }, [background]);
 
-  // New content size: refit, so the whole output stays visible.
+  // New content size: refit, so the whole output stays visible. This is also the
+  // clip rectangle: cells that overflow the document are not drawn outside it.
   useEffect(() => {
     contentRef.current = { width: contentWidth, height: contentHeight };
+    rendererRef.current?.setCanvasRect(contentWidth, contentHeight);
     fitRef.current();
   }, [contentWidth, contentHeight]);
 

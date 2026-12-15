@@ -11,16 +11,29 @@
  *   given, so handing over the cached one would detach it;
  * - the project is sent on every change, which is what makes a link edit a new
  *   frame without a re-sample (§3);
+ * - the glyph atlas is sent when `key` changes, so the instances stage can pick
+ *   a tile per cell (§4.6);
  * - the last good frame stays on screen when a stage reports an error (§5.3).
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { loadImage } from '../../assets/assetStore';
 import type { FrameTimings } from '../../engine/pipeline';
 import { createEngineClient, type EngineFrame } from '../../engine/engineClient';
+import type { GlyphInput } from '../../engine/messages';
 import type { InstanceBuffer } from '../../core/instances/types';
 import { useAppStore } from '../store/appStore';
+
+export interface EngineOptions {
+  /**
+   * True when everything the frame needs is in hand. False while a new glyph
+   * atlas is still being built: the engine then holds the project back, so the
+   * last good frame stays on screen instead of flashing an empty canvas with a
+   * glyph layer that has no tiles to draw (§4.6).
+   */
+  ready?: boolean;
+}
 
 export interface EngineState {
   /** The newest frame's instances; an empty buffer until the first frame. */
@@ -70,10 +83,34 @@ async function loadImageCopy(assetId: string): Promise<ImageBitmap> {
   }
 }
 
-/** The engine's newest frame for the current document. */
-export function useEngine(): EngineState {
-  const { document: store } = useAppStore();
+/**
+ * The engine's newest frame for the current document.
+ *
+ * `glyphs` is the glyph atlas of the current content, or null when there is none
+ * (§4.6). It is an argument rather than store state because the atlas is built
+ * outside the document — see `useGlyphAtlas`.
+ */
+export function useEngine(
+  glyphs: GlyphInput | null = null,
+  options: EngineOptions = {},
+): EngineState {
+  const { document: store, ui } = useAppStore();
   const [state, setState] = useState<EngineState>(emptyState);
+
+  /** The newest atlas a render produced, for the worker to be given on mount. */
+  const latestGlyphs = useRef<GlyphInput | null>(glyphs);
+  latestGlyphs.current = glyphs;
+  /** Set by the worker effect below, so the atlas effect can reach the client. */
+  const sendGlyphs = useRef<((next: GlyphInput | null) => void) | null>(null);
+  /** True once the frame on screen may be replaced; see `EngineOptions.ready`. */
+  const readyRef = useRef(options.ready ?? true);
+  readyRef.current = options.ready ?? true;
+  /**
+   * The effect's `sync`, so the gate can release the document when the atlas
+   * arrives: `ready` false → true is not a document change, so the store's
+   * subscription does not fire.
+   */
+  const syncRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const client = createEngineClient();
@@ -112,10 +149,42 @@ export function useEngine(): EngineState {
       setState((previous) => (previous.error === message ? previous : { ...previous, error: message }));
     };
 
+    // The levels widget reads the input histogram, and auto levels needs it (§4.2).
+    // UI state, not the document: derived from the pixels, not undoable, not saved.
+    const onHistogram = (bins: Uint32Array): void => {
+      if (disposed) return;
+      ui.update((state) => (state.imageHistogram === bins ? state : { ...state, imageHistogram: bins }));
+    };
+
     const unsubscribeFrame = client.onFrame(onFrame);
     const unsubscribeError = client.onError(onError);
+    const unsubscribeHistogram = client.onHistogram(onHistogram);
+
+    // The atlas is identified by `key` plus the identity of its arrays: the
+    // caller rebuilds an object on every render, but rebuilding the atlas
+    // itself is what has to reach the worker.
+    let sentKey: string | null = null;
+    let sentOrder: Int32Array | null = null;
+    let sentEmpty: Uint8Array | null = null;
+    const syncGlyphs = (next: GlyphInput | null): void => {
+      if (disposed) return;
+      const key = next ? next.key : null;
+      const empty = next ? next.emptyTiles ?? null : null;
+      const unchanged = key === sentKey && (next === null || (next.order === sentOrder && empty === sentEmpty));
+      if (unchanged) return;
+      sentKey = key;
+      sentOrder = next ? next.order : null;
+      sentEmpty = empty;
+      client.setGlyphs(next);
+    };
+    sendGlyphs.current = syncGlyphs;
 
     const sync = (): void => {
+      // A frame is on screen and the new one is not ready yet (a glyph atlas is
+      // still building): keep the last good frame rather than replace it with a
+      // blank one. `sync` runs again when the gate opens.
+      if (!readyRef.current && showing) return;
+
       const project = store.getState();
       const assetId = project.source.assetId;
 
@@ -153,17 +222,40 @@ export function useEngine(): EngineState {
       client.setProject(project);
     };
 
+    syncRef.current = sync;
     sync();
+    syncGlyphs(latestGlyphs.current);
     const unsubscribe = store.subscribe(sync);
 
     return () => {
       disposed = true;
+      sendGlyphs.current = null;
+      syncRef.current = null;
       unsubscribe();
       unsubscribeFrame();
       unsubscribeError();
+      unsubscribeHistogram();
       client.dispose();
     };
   }, [store]);
+
+  // A new atlas, without a document change: the bytes changed, so the frame
+  // has to be rebuilt even though the project is identical.
+  const glyphKey = glyphs ? glyphs.key : null;
+  useEffect(() => {
+    sendGlyphs.current?.(glyphs);
+  }, [glyphKey, glyphs]);
+
+  // The gate opening is not a document change, so the store's subscription will
+  // not fire: run the sync it would have run. Only on the false → true edge, so a
+  // mount does not send the document twice.
+  const ready = options.ready ?? true;
+  const lastReady = useRef(ready);
+  useEffect(() => {
+    const was = lastReady.current;
+    lastReady.current = ready;
+    if (ready && !was) syncRef.current?.();
+  }, [ready]);
 
   return state;
 }

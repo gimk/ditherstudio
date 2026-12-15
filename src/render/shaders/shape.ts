@@ -1,10 +1,18 @@
 /**
- * The shape shader: one instanced quad per cell, analytic signed distance in
- * the fragment stage (see rework-plan.md §8).
+ * The shape shader: one instanced quad per cell, signed distance in the fragment
+ * stage (see rework-plan.md §8).
  *
  * Nothing is fetched by position: the four vertices come from `gl_VertexID`, so
  * there is no vertex buffer at all. Only per-instance attributes are read, from
  * the interleaved layout of §7.2.
+ *
+ * Two sources of distance, one code path:
+ *
+ * - **Analytic** (§8, "Shapes"): the primitive's own signed distance function.
+ * - **Sampled** (§8, "Glyphs"): the single-channel SDF atlas, read at the tile the
+ *   instance names in `setIndex`, so a glyph and a square differ only in where
+ *   the distance comes from. `setIndex` is the atlas tile; the tile is fitted
+ *   square and centred inside the cell, so a wide cell never stretches a glyph.
  */
 
 /**
@@ -28,6 +36,8 @@ export const SHAPE_ATTRIB = {
   shape: 6,
   /** p1 — the shape's one spare parameter (ring thickness, line thickness). */
   param: 7,
+  /** setIndex — atlas tile index, for glyphs only. */
+  setIndex: 8,
 } as const;
 
 /** Shape ids, mirroring `src/core/instances/types.ts`. */
@@ -36,10 +46,26 @@ export const SHAPE_ID = {
   circle: 1,
   ring: 2,
   line: 3,
+  glyph: 4,
 } as const;
 
 export const SHAPE_UNIFORM = {
+  /** Output units -> clip space, from `viewMatrix`. */
   view: 'uView',
+  /** Document size in output units: nothing is drawn outside it. */
+  canvasSize: 'uCanvasSize',
+  /** Glyph SDF atlas, one byte per texel, red channel. */
+  atlas: 'uAtlas',
+  /** Atlas size, texels. */
+  atlasSize: 'uAtlasSize',
+  /** Atlas tile edge, texels. */
+  tilePx: 'uTilePx',
+  /** Atlas tiles per row, so `setIndex` becomes a tile origin. */
+  tilesPerRow: 'uTilesPerRow',
+  /** SDF range of the atlas, texels. */
+  range: 'uRange',
+  /** 1 when an atlas is uploaded; 0 makes glyph instances draw nothing. */
+  atlasReady: 'uAtlasReady',
 } as const;
 
 export const SHAPE_VERTEX_SOURCE = `#version 300 es
@@ -61,19 +87,31 @@ layout(location = 4) in float aStroke;
 layout(location = 5) in vec3 aStrokeColor;
 layout(location = 6) in float aShape;
 layout(location = 7) in float aParam;
+layout(location = 8) in float aSetIndex;
 
 uniform mat3 uView;
+uniform float uTilePx;      // glyph atlas tile edge, texels
+uniform float uRange;       // glyph atlas SDF range, texels
 
 out vec2 vLocal;        // offset from the instance center, output units
+out vec2 vWorld;        // position in output units, for the canvas clip
 out vec2 vHalfSize;     // half size, output units
 out vec4 vColor;
 out vec3 vStrokeColor;
 out float vStroke;
 flat out float vShape;
 flat out float vParam;
+flat out float vSetIndex;
 
 void main() {
   vec2 halfSize = max(abs(aSize) * 0.5, vec2(1e-5));
+  if (aShape > 3.5 && aShape < 4.5) {
+    // Glyph: a square quad. The atlas fits the largest ink box of the set into the
+    // tile minus 2 x range, so scale the tile until that ink box fills the cell's
+    // LONG side, as a monospace font fills its line. Glyphs may overlap neighbours.
+    float ink = max(uTilePx - 2.0 * uRange, 1.0);
+    halfSize = vec2(max(halfSize.x, halfSize.y) * uTilePx / ink);
+  }
   vec2 local = QUAD[gl_VertexID] * halfSize * 2.0;
 
   float c = cos(aRotation);
@@ -81,32 +119,65 @@ void main() {
   // y grows downward in output units, so this reads clockwise on screen.
   vec2 rotated = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
 
-  vec3 world = vec3(aCenter + rotated, 1.0);
+  vec2 world = aCenter + rotated;
 
   vLocal = local;
+  vWorld = world;
   vHalfSize = halfSize;
   vColor = aColor;
   vStrokeColor = aStrokeColor;
   vStroke = max(aStroke, 0.0);
   vShape = aShape;
   vParam = aParam;
+  vSetIndex = aSetIndex;
 
-  gl_Position = vec4((uView * world).xy, 0.0, 1.0);
+  gl_Position = vec4((uView * vec3(world, 1.0)).xy, 0.0, 1.0);
 }
 `;
 
 export const SHAPE_FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
+// Linear filtering, no mipmaps: the atlas is sampled at the glyph's own scale.
+precision highp sampler2D;
 
 in vec2 vLocal;
+in vec2 vWorld;
 in vec2 vHalfSize;
 in vec4 vColor;
 in vec3 vStrokeColor;
 in float vStroke;
 flat in float vShape;
 flat in float vParam;
+flat in float vSetIndex;
+
+uniform vec2 uCanvasSize;   // document size, output units
+uniform sampler2D uAtlas;   // glyph SDF atlas, R8
+uniform vec2 uAtlasSize;    // atlas size, texels
+uniform float uTilePx;      // atlas tile edge, texels
+uniform float uTilesPerRow; // atlas tiles per row
+uniform float uRange;       // SDF range of the atlas, texels
+uniform float uAtlasReady;  // 1 when an atlas is uploaded
 
 out vec4 outColor;
+
+/**
+ * How many output units one screen pixel covers at this fragment.
+ *
+ * From the derivative of a linearly interpolated attribute, so it is right for a
+ * rotated or scaled instance too. This is the width of every antialiased edge
+ * below, which is what keeps shapes and glyphs crisp at any zoom.
+ */
+float pixelStep(vec2 p) {
+  return max(max(length(dFdx(p)), length(dFdy(p))), 1e-6);
+}
+
+/**
+ * Coverage of a signed distance in output units: a one-pixel ramp centred on the
+ * boundary, so 0.5 exactly at the edge.
+ */
+float coverageOf(float d, float worldPixel) {
+  return clamp(0.5 - d / worldPixel, 0.0, 1.0);
+}
 
 // p0 = 0: box. Exact distance inside and out, so a stroke band works too.
 float sdBox(vec2 p, vec2 halfSize) {
@@ -135,7 +206,27 @@ float sdLine(vec2 p, vec2 halfSize, float thickness) {
   return sdBox(p, vec2(halfSize.x, halfHeight));
 }
 
-// The signed distance of the instance's shape at p.
+// p0 = 4: one tile of the glyph SDF atlas, in output units.
+//
+// The vertex stage already made the quad the square tile (largest ink box = the
+// cell's long side), so a non-square cell never stretches a glyph. Sampling is
+// clamped to the middle of the tile's first and last texels: that keeps linear
+// filtering inside the tile (no ink bleeds in from a neighbour).
+float sdGlyph(vec2 p, vec2 halfSize, float index) {
+  float side = max(halfSize.x * 2.0, 1e-5);
+  vec2 tile = clamp((p / side + 0.5) * uTilePx, vec2(0.5), vec2(uTilePx - 0.5));
+
+  float column = mod(index, uTilesPerRow);
+  float row = floor(index / uTilesPerRow);
+  vec2 uv = (vec2(column, row) * uTilePx + tile) / uAtlasSize;
+
+  // The stored byte: 0 deep inside, 0.5 on the outline, 1 at uRange and beyond
+  // outside. One atlas texel is (side / uTilePx) output units.
+  float stored = texture(uAtlas, uv).r;
+  return (stored - 0.5) * 2.0 * uRange * (side / uTilePx);
+}
+
+// The signed distance of the instance's shape at p, in output units.
 float shapeDistance(vec2 p, vec2 halfSize, float shape, float param) {
   float radius = min(halfSize.x, halfSize.y);
   if (shape < 0.5) return sdBox(p, halfSize);
@@ -147,22 +238,47 @@ float shapeDistance(vec2 p, vec2 halfSize, float shape, float param) {
 }
 
 void main() {
-  float d = shapeDistance(vLocal, vHalfSize, vShape, vParam);
+  // Derivatives first, and outside every branch: they need uniform control flow.
+  float localPixel = pixelStep(vLocal);
+  float worldPixel = pixelStep(vWorld);
 
-  // One pixel of the screen is about fwidth(d) output units, so the edge stays
-  // one pixel wide at any zoom.
-  float edge = max(fwidth(d), 1e-6);
+  float d;
+  if (vShape > 3.5 && vShape < 4.5) {
+    // No atlas yet: a glyph draws nothing rather than a bogus tile.
+    if (uAtlasReady < 0.5) discard;
+    d = sdGlyph(vLocal, vHalfSize, vSetIndex);
+  } else {
+    d = shapeDistance(vLocal, vHalfSize, vShape, vParam);
+    if (vShape < 0.5) {
+      // Squares grow by half a screen pixel on each side. Size-1 cells in a grid
+      // abut exactly, and an undilated edge leaves each of the two neighbours
+      // covering the shared pixel halfway, which composites to a dark seam.
+      // Dilated, one neighbour always covers that pixel fully and the other not
+      // at all, so abutting squares join with no seam at any zoom.
+      d -= localPixel * 0.5;
+    }
+  }
 
-  float coverage = 1.0 - smoothstep(-edge, edge, d);
+  // Nothing outside the document (§8 viewport): one pixel of antialiased edge at
+  // [0, uCanvasSize] in output units. Instance 0 (the background) equals the
+  // canvas, so its own edge sits inside this one and is not cut.
+  float inside = 1.0;
+  inside = min(inside, clamp(0.5 + vWorld.x / worldPixel, 0.0, 1.0));
+  inside = min(inside, clamp(0.5 + (uCanvasSize.x - vWorld.x) / worldPixel, 0.0, 1.0));
+  inside = min(inside, clamp(0.5 + vWorld.y / worldPixel, 0.0, 1.0));
+  inside = min(inside, clamp(0.5 + (uCanvasSize.y - vWorld.y) / worldPixel, 0.0, 1.0));
+
+  float coverage = coverageOf(d, localPixel) * inside;
   float alpha = vColor.a * coverage;
   if (alpha <= 0.0) discard;
 
   vec3 color = vColor.rgb;
 
   if (vStroke > 0.0) {
-    // Ring just inside the boundary: |d + w/2| <= w/2.
+    // Ring just inside the boundary: |d + w/2| <= w/2. Works the same for a
+    // sampled glyph distance as for an analytic one.
     float band = abs(d + vStroke * 0.5) - vStroke * 0.5;
-    float strokeCoverage = 1.0 - smoothstep(-edge, edge, band);
+    float strokeCoverage = coverageOf(band, localPixel);
     color = mix(vColor.rgb, vStrokeColor, strokeCoverage);
   }
 

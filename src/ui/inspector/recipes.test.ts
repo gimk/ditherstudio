@@ -3,12 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultProject } from '../../core/document/defaults';
 import { normalizeProject } from '../../core/document/normalize';
 import { isGradientLink, isNumberLink, readLink } from '../../core/expr/links';
+import { charsetChars } from '../../core/content/charsets';
+import { glyphLevels } from '../../core/content/glyphs';
 import { RECIPES, findRecipe } from './recipes';
 
 describe('recipes', () => {
-  it('offers the three Phase 1 looks', () => {
-    expect(RECIPES.map((recipe) => recipe.id)).toEqual(['pixelate', 'halftone', 'coloredDots']);
+  it('offers the Phase 1 looks and the Phase 2 glyph looks', () => {
+    expect(RECIPES.map((recipe) => recipe.id)).toEqual([
+      'pixelate',
+      'halftone',
+      'coloredDots',
+      'ascii',
+      'asciiDithered',
+      'blocks',
+    ]);
     expect(findRecipe('halftone')?.label).toBe('HALFTONE');
+    expect(findRecipe('ascii')?.label).toBe('ASCII');
     expect(findRecipe('nope' as never)).toBeUndefined();
   });
 
@@ -66,6 +76,91 @@ describe('recipes', () => {
     const color = layer.props.color;
     if (color?.kind !== 'link') throw new Error('color is not a link');
     expect(readLink(color.expr)).toEqual({ channel: 'color', direct: true });
+  });
+
+  it('ascii: rect cells at the monospace aspect, glyphs chosen by brightness', () => {
+    const project = findRecipe('ascii')!.apply(createDefaultProject());
+    const layer = project.layers[0];
+
+    expect(layer.grid.preset).toBe('rect');
+    if (layer.grid.preset !== 'rect') throw new Error('unreachable');
+    expect(layer.grid.columns).toBe(120);
+    expect(layer.grid.aspect).toBe(0.6);
+
+    expect(layer.content).toEqual({
+      type: 'glyphs',
+      chars: charsetChars('standard'),
+      font: { family: 'JuliaMono' },
+      order: 'coverage',
+    });
+
+    const choice = layer.props.choice;
+    if (choice?.kind !== 'link') throw new Error('choice is not a link');
+    expect(readLink(choice.expr)).toEqual({ channel: 'brightness', invert: false, outLo: 0, outHi: 1 });
+
+    expect(layer.props.size).toEqual({ kind: 'const', value: 1 });
+    const color = layer.props.color;
+    if (color?.kind !== 'const') throw new Error('color is not a constant');
+    const grey = 232 / 255;
+    expect(color.value).toEqual({ r: grey, g: grey, b: grey, a: 1 });
+    expect(project.canvas.background).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+  });
+
+  it('ascii dithered: the same, with the tone dithered into one level per glyph', () => {
+    const project = findRecipe('asciiDithered')!.apply(createDefaultProject());
+    const layer = project.layers[0];
+    const content = layer.content;
+    if (content.type !== 'glyphs') throw new Error('not a glyph set');
+    expect(glyphLevels(content)).toBe(10);
+
+    const choice = layer.props.choice;
+    if (choice?.kind !== 'link') throw new Error('choice is not a link');
+    expect(choice.expr).toEqual({
+      op: 'call',
+      fn: 'map',
+      args: [
+        {
+          op: 'call',
+          fn: 'dither',
+          args: [{ op: 'channel', id: 'brightness' }],
+          params: { algorithm: 'atkinson', levels: 10 },
+        },
+        { op: 'num', value: 0 },
+        { op: 'num', value: 1 },
+        { op: 'num', value: 0 },
+        { op: 'num', value: 1 },
+      ],
+    });
+    expect(readLink(choice.expr)).toEqual({
+      channel: 'brightness',
+      invert: false,
+      quantize: { kind: 'dither', algorithm: 'atkinson', levels: 10, params: {} },
+      outLo: 0,
+      outHi: 1,
+    });
+  });
+
+  it('blocks: monospace cells of shading blocks, in the cell colour', () => {
+    const project = findRecipe('blocks')!.apply(createDefaultProject());
+    const layer = project.layers[0];
+
+    expect(layer.grid.preset).toBe('rect');
+    expect('columns' in layer.grid && layer.grid.columns).toBe(160);
+    expect(layer.content).toEqual({
+      type: 'glyphs',
+      chars: charsetChars('blocks'),
+      font: { family: 'JuliaMono' },
+      order: 'coverage',
+    });
+
+    const choice = layer.props.choice;
+    if (choice?.kind !== 'link') throw new Error('choice is not a link');
+    expect(readLink(choice.expr)).toEqual({ channel: 'brightness', invert: false, outLo: 0, outHi: 1 });
+
+    const color = layer.props.color;
+    if (color?.kind !== 'link') throw new Error('color is not a link');
+    expect(readLink(color.expr)).toEqual({ channel: 'color', direct: true });
+    expect(project.canvas.background).toEqual({ r: 0, g: 0, b: 0, a: 1 });
   });
 
   it('keeps the palette work out of it: a colour link is never a gradient here', () => {

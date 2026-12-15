@@ -25,16 +25,28 @@
  * `isStale` is checked at every boundary.
  */
 
-import type { Project } from '../core/document/types';
+import type { DerivedChannel, Expr, Layer, Project } from '../core/document/types';
+import {
+  applyAdjust,
+  computeLightnessHistogram,
+  isNeutralAdjust,
+} from '../core/adjust/applyAdjust';
+import { adjustResolutionEdge } from '../core/adjust/resolution';
 import { ChannelStore } from '../core/channels/compute';
 import { emptyCells, type CellBuffer } from '../core/grid/types';
 import { buildGrid } from '../core/grid/buildGrid';
 import { backgroundInstanceCount, buildInstances, writeBackground } from '../core/instances/build';
 import { createInstanceBuffer, type InstanceBuffer } from '../core/instances/types';
+import { dependencies, exprKey } from '../core/expr/evaluate';
+import type { GlyphInput } from './messages';
 import { workingTransform } from '../core/pipeline';
 import type { CellSamples } from '../core/sampling/sample';
 import { sampleCells } from '../core/sampling/sample';
-import { makeWorkingImage, type WorkingImage } from '../core/sampling/workingImage';
+import {
+  downscaleWorkingImage,
+  makeWorkingImage,
+  type WorkingImage,
+} from '../core/sampling/workingImage';
 
 /**
  * Largest working copy, on the long edge.
@@ -46,12 +58,26 @@ import { makeWorkingImage, type WorkingImage } from '../core/sampling/workingIma
  */
 export const MAX_EDGE = 2048;
 
+/**
+ * How many adjust copies to keep, one per size.
+ *
+ * Three or four sizes cover a column drag on a fixed canvas (the powers of two
+ * from `adjustResolutionEdge`), and each is at most a 2048 px RGBA float buffer,
+ * so the cap is what keeps a wide drag from holding a dozen of them.
+ */
+const MAX_ADJUST_COPIES = 4;
+
 /** Milliseconds per stage. A stage that did not run is 0. */
 export interface FrameTimings {
   /** Decode-free working copy: bytes → linear premultiplied floats. */
   image: number;
   /** Cell list for the layer's grid. */
   grid: number;
+  /**
+   * Tone and filters, on the copy matched to the grid (§4.2). 0 when Adjust is
+   * neutral, because the stage is then skipped outright.
+   */
+  adjust: number;
   /** Reading the image through every footprint. */
   sample: number;
   /**
@@ -117,6 +143,51 @@ function makeYield(): () => Promise<void> {
 
 const yieldToQueue = makeYield();
 
+/**
+ * What the bind stage reads through the layer's expressions (§5.2 step 5).
+ *
+ * Two parts, and the second is the one that saves work:
+ *
+ * - **Per property**, the dependency set `dependencies` returns. It says which
+ *   channels and knobs a property reads, so a key could be finer than the whole
+ *   document later on.
+ * - **The bodies** of the derived channels those properties reach, by id. The
+ *   layer's own expressions are already in the key, but a derived channel lives
+ *   in `project.channels`: without this, editing any channel would rebuild every
+ *   instance, and with only the ids, editing a channel's formula would not
+ *   rebuild anything.
+ *
+ * Only reachable channels are listed, so an unrelated one is invisible here.
+ */
+export function expressionKeyInputs(layer: Layer, derived: DerivedChannel[]): unknown {
+  const perProperty: Record<string, unknown> = {};
+  const exprs: Expr[] = [];
+
+  for (const [id, value] of Object.entries(layer.props)) {
+    if (!value || value.kind !== 'link') continue;
+    exprs.push(value.expr);
+    const reads = dependencies(value.expr, derived);
+    perProperty[id] = {
+      channels: [...reads.channels],
+      derived: [...reads.derived],
+      knobs: [...reads.knobs],
+      spatial: reads.spatial,
+    };
+  }
+
+  if (layer.order.by === 'value') exprs.push(layer.order.expr);
+
+  const bodies: Record<string, string> = {};
+  for (const expr of exprs) {
+    for (const id of dependencies(expr, derived).derived) {
+      const channel = derived.find((candidate) => candidate.id === id);
+      if (channel) bodies[id] = exprKey(channel.expr);
+    }
+  }
+
+  return { props: perProperty, channels: bodies };
+}
+
 export class Engine {
   private image: EngineImage | null = null;
   /** Bumped on every `setImage`, so the working copy is rebuilt only then. */
@@ -128,6 +199,23 @@ export class Engine {
   private cells: CellBuffer = emptyCells();
   private gridKey = '';
 
+  /**
+   * Downscaled copies of the working image, one per size, so an adjust slider
+   * drag re-uses the copy the whole time and only a grid change earns a new one.
+   */
+  private adjustCopies = new Map<number, WorkingImage>();
+  /** The adjusted image the sampler reads; the working image itself when neutral. */
+  private adjusted: WorkingImage | null = null;
+  private adjustKey = '';
+
+  /**
+   * 256-bin lightness histogram of the working image **before** Adjust (§4.2),
+   * cached per image: the levels widget shows the input, so auto levels maps the
+   * same range whatever the tone controls are doing.
+   */
+  private histogram: Uint32Array | null = null;
+  private histogramKey = '';
+
   private samples: CellSamples | null = null;
   private sampleKey = '';
 
@@ -137,8 +225,13 @@ export class Engine {
   private instances: InstanceBuffer = createInstanceBuffer(0);
   private bindKey = '';
 
+  /** The glyph atlas, or null while there is none (§4.6). */
+  private glyphKey: string | null = null;
+  private glyphOrder: Int32Array | null = null;
+  private glyphEmptyTiles: Uint8Array | null = null;
+
   /** Timings of the last `update`, stage by stage. */
-  readonly timings: FrameTimings = { image: 0, grid: 0, sample: 0, bind: 0, total: 0 };
+  readonly timings: FrameTimings = { image: 0, grid: 0, adjust: 0, sample: 0, bind: 0, total: 0 };
 
   /** The decoded source is known; a project can be run against it. */
   hasImage(): boolean {
@@ -155,6 +248,18 @@ export class Engine {
     this.imageSerial += 1;
   }
 
+  /**
+   * The glyph atlas, or null when there is none.
+   *
+   * Only the key is cached: the arrays are read straight by the bind stage, so
+   * they must not be modified while the engine runs.
+   */
+  setGlyphs(glyphs: GlyphInput | null): void {
+    this.glyphKey = glyphs ? glyphs.key : null;
+    this.glyphOrder = glyphs ? glyphs.order : null;
+    this.glyphEmptyTiles = glyphs ? glyphs.emptyTiles ?? null : null;
+  }
+
   /** Forget everything: a new document usually means a new source too. */
   reset(): void {
     this.image = null;
@@ -162,18 +267,71 @@ export class Engine {
     this.workingKey = '';
     this.cells = emptyCells();
     this.gridKey = '';
+    this.adjustCopies.clear();
+    this.adjusted = null;
+    this.adjustKey = '';
+    this.histogram = null;
+    this.histogramKey = '';
     this.samples = null;
     this.sampleKey = '';
     this.channels = null;
     this.channelsKey = '';
     this.instances = createInstanceBuffer(0);
     this.bindKey = '';
+    this.glyphKey = null;
+    this.glyphOrder = null;
+    this.glyphEmptyTiles = null;
     this.imageSerial += 1;
   }
 
   /** Instance records of the last run, for a caller that wants them again. */
   get buffer(): InstanceBuffer {
     return this.instances;
+  }
+
+  /**
+   * The downscaled copy the Adjust stage runs on, made once per size (§4.2).
+   *
+   * `downscaleWorkingImage` hands the same object back when the target is at or
+   * above the working edge, which is the common case at high column counts: the
+   * cache then holds the working image itself and nothing is copied.
+   */
+  private adjustCopy(working: WorkingImage, edge: number): WorkingImage {
+    const cached = this.adjustCopies.get(edge);
+    if (cached) return cached;
+    const copy = downscaleWorkingImage(working, edge);
+    // Only the sizes the current grid asks for are worth keeping; a column drag
+    // passes through a handful of them and the map would grow without bound.
+    if (this.adjustCopies.size >= MAX_ADJUST_COPIES) this.adjustCopies.clear();
+    this.adjustCopies.set(edge, copy);
+    return copy;
+  }
+
+  /**
+   * 256-bin lightness histogram of the working image, **before** Adjust (§4.2).
+   *
+   * The levels widget and auto levels read the input, not the output: the range a
+   * user is mapping is the one the source has, and recomputing it after a contrast
+   * change would move the levels under their own effect. Computed once per image,
+   * because that is the only thing that changes it.
+   */
+  lightnessHistogram(): Uint32Array | null {
+    if (!this.working) return null;
+    if (this.histogram && this.histogramKey === this.workingKey) return this.histogram;
+    this.histogram = computeLightnessHistogram(this.working);
+    this.histogramKey = this.workingKey;
+    return this.histogram;
+  }
+
+  /**
+   * Identifies the pixels `lightnessHistogram` describes, or null before an image
+   * is loaded.
+   *
+   * The worker compares it against the last token it sent, which is what makes the
+   * histogram one message per image change rather than one per frame.
+   */
+  get histogramToken(): string | null {
+    return this.working ? this.workingKey : null;
   }
 
   /**
@@ -188,6 +346,7 @@ export class Engine {
     const timings = this.timings;
     timings.image = 0;
     timings.grid = 0;
+    timings.adjust = 0;
     timings.sample = 0;
     timings.bind = 0;
 
@@ -208,6 +367,12 @@ export class Engine {
       this.working = makeWorkingImage(image.rgba, image.width, image.height, MAX_EDGE);
       timings.image = now() - started;
       this.workingKey = workingKey;
+      // New pixels: every copy below is made of the old ones.
+      this.adjustCopies.clear();
+      this.adjusted = null;
+      this.adjustKey = '';
+      this.histogram = null;
+      this.histogramKey = '';
     }
 
     if (isStale()) return null;
@@ -230,6 +395,39 @@ export class Engine {
     await yieldToQueue();
     if (isStale()) return null;
 
+    /* ------------------------------------------------------------ adjust ---- */
+
+    // The key holds every input of the stage: the pixels, the spec, and the
+    // resolution the spec runs at — which depends on the grid, hence on the
+    // stage above. `workingKey` rather than the adjusted copy: a copy has no
+    // identity of its own, and its size is already in the key.
+    const spec = project.adjust;
+    const neutral = isNeutralAdjust(spec);
+    const adjustEdge = neutral
+      ? Math.max(working.width, working.height)
+      : adjustResolutionEdge({
+          cellCount: Math.max(1, this.cells.count),
+          canvasW,
+          canvasH,
+          imageEdge: Math.max(working.width, working.height),
+        });
+    const adjustKey = key({ image: workingKey, adjust: spec ?? {}, edge: adjustEdge });
+    if (adjustKey !== this.adjustKey || !this.adjusted) {
+      const started = now();
+      // Neutral keeps sampling from the full working image: there is nothing to
+      // gain from a copy, and the full one is the reference the result is judged
+      // against.
+      this.adjusted = neutral ? working : applyAdjust(this.adjustCopy(working, adjustEdge), spec);
+      timings.adjust = now() - started;
+      this.adjustKey = adjustKey;
+    }
+    // Read once into a local: `this.adjusted` is not narrowed across the yields.
+    const adjusted = this.adjusted;
+
+    if (isStale()) return null;
+    await yieldToQueue();
+    if (isStale()) return null;
+
     /* ---------------------------------------------------------- sampling ---- */
 
     // The framing transform reads the crop and the framing, so both are in the key.
@@ -238,11 +436,12 @@ export class Engine {
       source: project.source,
       sampling: layer.sampling,
       image: workingKey,
+      adjust: this.adjustKey,
     });
     if (sampleKey !== this.sampleKey || !this.samples) {
       const started = now();
-      const toWorking = workingTransform(working, project, image.width, image.height);
-      this.samples = sampleCells(working, this.cells, toWorking, layer.sampling, this.samples ?? undefined);
+      const toWorking = workingTransform(adjusted, project, image.width, image.height);
+      this.samples = sampleCells(adjusted, this.cells, toWorking, layer.sampling, this.samples ?? undefined);
       timings.sample = now() - started;
       this.sampleKey = sampleKey;
     }
@@ -282,7 +481,12 @@ export class Engine {
     const bindKey = key({
       channels: this.channelsKey,
       props: layer.props,
+      // What the properties read (§5.2 step 5): the channels and derived
+      // channels they depend on, and the bodies of those derived channels. An
+      // edit to an unrelated channel therefore does not rebuild the instances.
+      reads: expressionKeyInputs(layer, project.channels),
       content: layer.content,
+      glyphs: this.glyphKey,
       knobs: project.knobs,
       order: layer.order,
       blend: layer.innerBlend,
@@ -295,6 +499,8 @@ export class Engine {
       const background = backgroundInstanceCount(project);
       const buffer = buildInstances(project, layer, this.cells, samples, channels, this.instances, {
         startIndex: background,
+        glyphOrder: this.glyphOrder,
+        emptyTiles: this.glyphEmptyTiles,
       });
       if (background > 0) {
         // The background is record 0; the cells follow it.
