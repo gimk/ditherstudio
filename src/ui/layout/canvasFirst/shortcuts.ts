@@ -32,6 +32,8 @@ export function useShellShortcuts(): void {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
+      // A modal dialog owns the keyboard: Escape answers it, letters do nothing.
+      if ((event.target as Element | null)?.closest?.('dialog[open]')) return;
 
       if (event.key === 'Escape') {
         const state = getShellState();

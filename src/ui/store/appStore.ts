@@ -72,11 +72,38 @@ export function persistProject(
   }
 }
 
+/**
+ * Most columns a restored project opens with. Matches the column slider's end
+ * (`GridSection`): more can be typed after a warning, but never on a restore.
+ */
+export const SAFE_START_COLUMNS = 500;
+
+/**
+ * The project with its column count lowered to `SAFE_START_COLUMNS` when it is
+ * higher; the same object when nothing changes.
+ *
+ * A project is saved as it is edited, so a column count that makes the page run
+ * out of memory is also the one the next load restores, and every reload
+ * crashed again. Opening with fewer columns breaks that loop; the user can
+ * type the larger count again, past the warning.
+ */
+export function withSafeColumns(project: Project): Project {
+  let changed = false;
+  const layers = project.layers.map((layer) => {
+    const grid = layer.grid as { columns?: unknown };
+    if (typeof grid.columns !== 'number' || grid.columns <= SAFE_START_COLUMNS) return layer;
+    changed = true;
+    return { ...layer, grid: { ...layer.grid, columns: SAFE_START_COLUMNS } } as typeof layer;
+  });
+  return changed ? { ...project, layers } : project;
+}
+
 /** The project to open with: the stored one when there is one, else the default. */
 export function loadInitialProject(
   storage: KeyValueStorage | null = defaultStorage(),
 ): Project {
-  return readStoredProject(storage) ?? createDefaultProject();
+  const stored = readStoredProject(storage);
+  return stored ? withSafeColumns(stored) : createDefaultProject();
 }
 
 /**

@@ -23,9 +23,14 @@ const quantize = (val: number, step: number): number => {
 /**
  * Small numeric field paired with the range sliders across the sidebar.
  *
- * Keeps its own text buffer while focused so partial input ('-', '', '0.')
- * does not get clobbered by the clamped value coming back down from the
- * parent. Parses as a float: a step of 0.1 has to survive being typed.
+ * **Typing does not change the value.** The text is a buffer until the field
+ * commits it: on Enter, or when the focus leaves. Escape puts the old value
+ * back. Live commits made each keystroke a document edit, so typing 1000 went
+ * through 1, 10 and 100 first, and a costly value ran before the user was done.
+ * The spinner buttons and the arrow keys still commit at once: each is a whole
+ * value, not a part of one.
+ *
+ * Parses as a float: a step of 0.1 has to survive being typed.
  */
 export const NumberInput: React.FC<{
   value: number;
@@ -41,6 +46,8 @@ export const NumberInput: React.FC<{
 }> = ({ value, min = -100, max = 100, step = 1, disabled = false, unit, ariaLabel, onChange }) => {
   const [text, setText] = useState<string>(value.toString());
   const [isFocused, setIsFocused] = useState<boolean>(false);
+  /** Set by Escape, so the blur that follows does not commit the text. */
+  const cancelled = useRef(false);
 
   useEffect(() => {
     if (!isFocused) {
@@ -63,20 +70,27 @@ export const NumberInput: React.FC<{
     if (disabled) return;
     const raw = e.target.value;
     setText(raw);
-    // Mid-typing states that are not yet a number: wait for the next keystroke
-    // rather than snapping the value out from under the caret.
-    if (raw === '-' || raw === '' || raw === '.' || raw === '-.' || raw.endsWith('.')) return;
+    // A keystroke edits the buffer only. A spinner click or an arrow key carries
+    // no input type (or a replacement), and is a whole value: commit it now.
+    const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
+    const stepped = inputType === '' || inputType === 'insertReplacementText';
+    if (!stepped) return;
     const parsed = parseFloat(raw);
-    if (!isNaN(parsed)) {
-      commit(parsed);
-    }
+    if (!isNaN(parsed)) commit(parsed);
   };
 
   const handleBlur = () => {
     if (disabled) return;
     setIsFocused(false);
+    if (cancelled.current) {
+      cancelled.current = false;
+      setText(value.toString());
+      return;
+    }
     const parsed = parseFloat(text);
     if (isNaN(parsed)) {
+      setText(value.toString());
+    } else if (parsed === value) {
       setText(value.toString());
     } else {
       setText(commit(parsed).toString());
@@ -85,6 +99,12 @@ export const NumberInput: React.FC<{
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
+      (e.target as HTMLInputElement).blur();
+    } else if (e.key === 'Escape') {
+      // Leave the value as it was; the keypress stops here, so a popover
+      // around the field does not close as well.
+      e.stopPropagation();
+      cancelled.current = true;
       (e.target as HTMLInputElement).blur();
     }
   };

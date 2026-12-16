@@ -10,6 +10,8 @@ import {
   isTypingTarget,
   persistProject,
   readStoredProject,
+  loadInitialProject,
+  SAFE_START_COLUMNS,
   startPersistence,
   type KeyValueStorage,
 } from './appStore';
@@ -60,6 +62,30 @@ describe('project persistence', () => {
     expect(restored!.canvas.width).toBe(300);
     expect(restored!.canvas.height).toBe(createDefaultProject().canvas.height);
     expect(restored!.layers).toHaveLength(1);
+  });
+});
+
+describe('safe start', () => {
+  const withColumns = (columns: number) => {
+    const project = createDefaultProject();
+    return {
+      ...project,
+      layers: [{ ...project.layers[0], grid: { ...project.layers[0].grid, columns } }],
+    } as typeof project;
+  };
+
+  it('opens a saved project with too many columns at the safe count', () => {
+    const storage = fakeStorage();
+    persistProject(withColumns(1000), storage);
+    const grid = loadInitialProject(storage).layers[0].grid as { columns: number };
+    expect(grid.columns).toBe(SAFE_START_COLUMNS);
+  });
+
+  it('leaves a normal column count alone', () => {
+    const storage = fakeStorage();
+    persistProject(withColumns(120), storage);
+    const grid = loadInitialProject(storage).layers[0].grid as { columns: number };
+    expect(grid.columns).toBe(120);
   });
 });
 

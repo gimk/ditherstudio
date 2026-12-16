@@ -92,16 +92,22 @@ export const SliderRow: React.FC<{
 /**
  * A slider whose track is logarithmic: `columns` runs 4–1000, and a linear track
  * would spend nine tenths of its length above 100 columns (rework-plan.md §4.3).
+ *
+ * `hardMax` lets the number field go past the track, the way `PrecisionSlider`
+ * does: the thumb then stays at the end of the track.
  */
 export const LogSliderRow: React.FC<{
   label: React.ReactNode;
   value: number;
   min: number;
   max: number;
+  /** Largest value the number field accepts. Defaults to `max`. */
+  hardMax?: number;
   step?: number;
   onChange: (value: number) => void;
-}> = ({ label, value, min, max, step = 1, onChange }) => {
+}> = ({ label, value, min, max, hardMax = max, step = 1, onChange }) => {
   const span = Math.log(max / min);
+  const shown = Math.round(Math.min(Math.max(max, hardMax), Math.max(min, value)));
   const safe = Math.min(max, Math.max(min, value));
   const position = span > 0 ? Math.log(safe / min) / span : 0;
   const fillPct = Math.max(0, Math.min(100, position * 100));
@@ -121,9 +127,9 @@ export const LogSliderRow: React.FC<{
             const t = parseFloat(e.target.value);
             onChange(Math.round(min * Math.pow(max / min, t)));
           }}
-          title={`${Math.round(safe)} across`}
+          title={`${shown} across`}
         />
-        <NumberInput value={Math.round(safe)} min={min} max={max} step={step} onChange={onChange} />
+        <NumberInput value={shown} min={min} max={Math.max(max, hardMax)} step={step} onChange={onChange} />
       </div>
     </RowShell>
   );

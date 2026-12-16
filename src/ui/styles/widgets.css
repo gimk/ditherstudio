@@ -599,3 +599,65 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+/* ==========================================================================
+   Confirm dialog (ConfirmDialog.tsx)
+   ========================================================================== */
+
+.ui-dialog {
+  width: min(360px, calc(100vw - 2 * var(--space-6)));
+  /* The reset zeroes margins; a modal dialog centres itself with auto ones. */
+  margin: auto;
+  padding: 0;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-float);
+}
+
+.ui-dialog::backdrop {
+  background: var(--color-scrim);
+}
+
+.ui-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--pad-panel);
+}
+
+.ui-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  color: var(--color-danger);
+}
+
+.ui-dialog-text {
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+  color: var(--color-text-2);
+}
+
+.ui-dialog-text p {
+  margin: 0;
+}
+
+.ui-dialog-text p + p {
+  margin-top: var(--space-2);
+}
+
+.ui-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* The dialog takes the focus itself; the buttons show the ring when tabbed to. */
+.ui-dialog:focus {
+  outline: none;
+}

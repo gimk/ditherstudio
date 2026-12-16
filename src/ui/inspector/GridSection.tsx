@@ -12,13 +12,23 @@
  * sits inside the "More" area of that page.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 
 import type { GridCommon, GridPreset, GridSpec } from '../../core/document/types';
 import { DEFAULT_GRID_COMMON, DEFAULT_COLUMNS } from '../../core/document/defaults';
 import { ChoiceRow, LogSliderRow, RowShell, SeedRow, SliderRow, ToggleRow } from './controlKit';
 import type { ChoiceOption } from './controlKit';
 import { useLayer, useUpdateLayer } from './layerEdit';
+import { ConfirmDialog } from '../widgets/ConfirmDialog';
+
+/**
+ * The column slider ends here. More columns can still be typed, up to
+ * `COLUMNS_MAX`, after a warning: 500 columns on a 4:3 canvas is already
+ * 187,500 cells, and the cost of a frame grows with the square of the count.
+ */
+const COLUMNS_WARN_ABOVE = 500;
+/** The most columns the field accepts. */
+const COLUMNS_MAX = 1000;
 
 const PRESET_OPTIONS: ChoiceOption<GridPreset>[] = [
   { value: 'square', label: 'Square', title: 'Square cells, the simplest grid' },
@@ -166,6 +176,10 @@ function useGridPatch(): {
  */
 export const GridMainControls: React.FC = () => {
   const { grid, patch, patchCommon } = useGridPatch();
+  /** A column count past the warning line, waiting for the user to confirm it. */
+  const [pendingColumns, setPendingColumns] = useState<number | null>(null);
+  const setColumns = (columns: number): void =>
+    patch((current) => ({ ...current, columns } as GridSpec), 'grid.columns');
 
   // Radial and scatter size their cells from other parameters, not columns.
   const hasColumns = grid.preset !== 'radial' && grid.preset !== 'scatter';
@@ -196,10 +210,34 @@ export const GridMainControls: React.FC = () => {
           label="Columns"
           value={gridColumns(grid)}
           min={4}
-          max={1000}
-          onChange={(columns) => patch((current) => ({ ...current, columns } as GridSpec), 'grid.columns')}
+          max={COLUMNS_WARN_ABOVE}
+          hardMax={COLUMNS_MAX}
+          onChange={(columns) => {
+            // Past the track only by typing: ask first, the frame can take seconds.
+            if (columns > COLUMNS_WARN_ABOVE && columns > gridColumns(grid)) {
+              setPendingColumns(columns);
+              return;
+            }
+            setColumns(columns);
+          }}
         />
       )}
+
+      <ConfirmDialog
+        open={pendingColumns !== null}
+        title={`Use ${pendingColumns ?? ''} columns?`}
+        confirmLabel={`Use ${pendingColumns ?? ''}`}
+        onConfirm={() => {
+          if (pendingColumns !== null) setColumns(pendingColumns);
+          setPendingColumns(null);
+        }}
+        onCancel={() => setPendingColumns(null)}
+      >
+        <p>
+          More than {COLUMNS_WARN_ABOVE} columns makes a very large number of cells. Each change can then
+          take seconds, and the page can use a lot of memory or stop responding.
+        </p>
+      </ConfirmDialog>
 
       {grid.preset === 'radial' && (
         <>
