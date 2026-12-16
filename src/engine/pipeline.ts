@@ -69,6 +69,59 @@ export const MAX_EDGE = 2048;
  */
 const MAX_ADJUST_COPIES = 4;
 
+/**
+ * Time the Adjust stage may take on a preview frame, in milliseconds.
+ *
+ * A preview runs while a control moves. The adjust copy is halved until the
+ * estimate for it is within this budget, so the picture keeps up with the hand
+ * instead of waiting for the full-resolution result.
+ */
+export const PREVIEW_ADJUST_BUDGET_MS = 24;
+
+/** Smallest adjust copy a preview uses, on the long edge. */
+export const PREVIEW_MIN_ADJUST_EDGE = 256;
+
+/** Options of one `Engine.update` run. */
+export interface UpdateOptions {
+  /**
+   * True while the user drags a control. The Adjust stage may then run on a
+   * smaller copy (`previewAdjustEdge`); the frame says so in `preview`, and the
+   * caller runs again without this flag when the drag stops.
+   */
+  preview?: boolean;
+}
+
+/**
+ * Long edge of the adjust copy for a preview frame.
+ *
+ * Halves `fullEdge` until the estimated cost of Adjust on the copy is within
+ * `PREVIEW_ADJUST_BUDGET_MS`, and never goes below `PREVIEW_MIN_ADJUST_EDGE`
+ * (or below `fullEdge` when that is already smaller). With no estimate yet
+ * (`msPerPixel` 0) the full edge is kept: the first run measures it.
+ *
+ * The blur and sharpen radii scale with the copy's own long edge
+ * (`applyAdjust`), so a smaller copy looks the same, only softer.
+ */
+export function previewAdjustEdge(
+  fullEdge: number,
+  imageW: number,
+  imageH: number,
+  msPerPixel: number,
+): number {
+  if (!(msPerPixel > 0)) return fullEdge;
+  const longEdge = Math.max(1, imageW, imageH);
+  const aspect = Math.max(1, Math.min(imageW, imageH)) / longEdge;
+  const floor = Math.min(fullEdge, PREVIEW_MIN_ADJUST_EDGE);
+  // A copy is never larger than the working image, so its cost is capped there too.
+  const cost = (edge: number): number => {
+    const long = Math.min(edge, longEdge);
+    return long * long * aspect * msPerPixel;
+  };
+  let edge = fullEdge;
+  while (edge / 2 >= floor && cost(edge) > PREVIEW_ADJUST_BUDGET_MS) edge /= 2;
+  return edge;
+}
+
 /** Milliseconds per stage. A stage that did not run is 0. */
 export interface FrameTimings {
   /** Decode-free working copy: bytes → linear premultiplied floats. */
@@ -98,6 +151,11 @@ export interface EngineFrame {
   canvasH: number;
   timings: FrameTimings;
   cellCount: number;
+  /**
+   * True when Adjust ran on a smaller copy than a full frame uses. The picture
+   * is approximate; a run without `preview` replaces it.
+   */
+  preview: boolean;
 }
 
 /** The decoded source, as the worker reads it. */
@@ -235,6 +293,11 @@ export class Engine {
   private adjustCopies = new Map<number, WorkingImage>();
   /** The adjusted image the sampler reads; the working image itself when neutral. */
   private adjusted: WorkingImage | null = null;
+  /**
+   * Cost of the last non-neutral Adjust run, in milliseconds per pixel, or 0
+   * before the first one. A preview uses it to choose its copy size.
+   */
+  private adjustMsPerPixel = 0;
   private adjustKey = '';
 
   /**
@@ -396,7 +459,11 @@ export class Engine {
    * replaced while this one was being computed, and publishing it would show an
    * older picture after a newer one.
    */
-  async update(project: Project, isStale: () => boolean = () => false): Promise<EngineFrame | null> {
+  async update(
+    project: Project,
+    isStale: () => boolean = () => false,
+    options: UpdateOptions = {},
+  ): Promise<EngineFrame | null> {
     const start = now();
     const timings = this.timings;
     timings.image = 0;
@@ -459,7 +526,7 @@ export class Engine {
     // identity of its own, and its size is already in the key.
     const spec = project.adjust;
     const neutral = isNeutralAdjust(spec);
-    const adjustEdge = neutral
+    const fullAdjustEdge = neutral
       ? Math.max(working.width, working.height)
       : adjustResolutionEdge({
           cellCount: Math.max(1, this.cells.count),
@@ -467,7 +534,18 @@ export class Engine {
           canvasH,
           imageEdge: Math.max(working.width, working.height),
         });
-    const adjustKey = key({ image: workingKey, adjust: spec ?? {}, edge: adjustEdge });
+    // A preview shrinks the copy only when Adjust must run anyway: when the
+    // full-resolution result for this spec is already cached (a grid or drive
+    // drag), it costs nothing and is kept.
+    const fullAdjustKey = key({ image: workingKey, adjust: spec ?? {}, edge: fullAdjustEdge });
+    const fullCached = fullAdjustKey === this.adjustKey && this.adjusted !== null;
+    const adjustEdge =
+      options.preview && !neutral && !fullCached
+        ? previewAdjustEdge(fullAdjustEdge, working.width, working.height, this.adjustMsPerPixel)
+        : fullAdjustEdge;
+    const preview = adjustEdge < fullAdjustEdge;
+    const adjustKey =
+      adjustEdge === fullAdjustEdge ? fullAdjustKey : key({ image: workingKey, adjust: spec ?? {}, edge: adjustEdge });
     if (adjustKey !== this.adjustKey || !this.adjusted) {
       const started = now();
       // Neutral keeps sampling from the full working image: there is nothing to
@@ -476,6 +554,10 @@ export class Engine {
       this.adjusted = neutral ? working : applyAdjust(this.adjustCopy(working, adjustEdge), spec);
       timings.adjust = now() - started;
       this.adjustKey = adjustKey;
+      if (!neutral) {
+        const pixels = this.adjusted.width * this.adjusted.height;
+        if (pixels > 0) this.adjustMsPerPixel = timings.adjust / pixels;
+      }
     }
     // Read once into a local: `this.adjusted` is not narrowed across the yields.
     const adjusted = this.adjusted;
@@ -585,6 +667,7 @@ export class Engine {
       canvasH,
       timings: { ...timings },
       cellCount: this.cells.count,
+      preview,
     };
   }
 

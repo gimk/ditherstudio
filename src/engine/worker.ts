@@ -8,6 +8,17 @@
  *   between stages, so a newer document is processed as soon as the current
  *   stage ends, and `isStale()` throws the older result away instead of
  *   publishing it.
+ * - **But a frame always gets through.** When no frame was published for
+ *   `MAX_FRAME_GAP_MS`, a run that a newer document overtook is finished and
+ *   published anyway. Without this, a stage slower than the gap between two
+ *   slider steps never finished during a drag, and the picture stayed frozen
+ *   until the hand stopped.
+ * - **Preview first, then refine.** Every document runs as a preview
+ *   (`UpdateOptions.preview`): when Adjust is too slow for a drag, it runs on a
+ *   smaller copy. Once no document arrived for `REFINE_AFTER_MS`, a preview
+ *   frame on screen is replaced by a full one. Every document, not only the
+ *   second one of a drag: the first step of a drag cannot be told from a single
+ *   edit, and a full Adjust on it would block the worker for the whole drag.
  * - **Errors do not kill the worker.** A preset that is not implemented yet, or a
  *   function that is not available yet, comes back as an `error` message and the
  *   next document runs normally.
@@ -37,6 +48,48 @@ let latestRequest = 0;
 /** True while a run is in flight, so an image arriving mid-run starts a fresh one. */
 let running = false;
 let rerun = false;
+
+/**
+ * Longest time without a published frame before an overtaken run is finished
+ * anyway, in milliseconds. About three display frames.
+ */
+const MAX_FRAME_GAP_MS = 50;
+/**
+ * How long the documents must stop, in milliseconds, before a preview frame is
+ * replaced by a full one. Longer than the gap between two steps of a slow drag.
+ */
+const REFINE_AFTER_MS = 150;
+
+/** When the last frame was published, and whether it was a preview. */
+let lastPublishedAt = Number.NEGATIVE_INFINITY;
+let lastPublishedPreview = false;
+/** When the newest document arrived. */
+let lastProjectAt = Number.NEGATIVE_INFINITY;
+/** True for the run that replaces a preview frame: it runs at full resolution. */
+let refining = false;
+let refineTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Replace a preview frame with a full one once the documents stop.
+ *
+ * Waits until no document arrived for `REFINE_AFTER_MS`, then runs the newest
+ * one again without the preview flag. The cached stages make that run cost only
+ * Adjust and what follows it.
+ */
+function scheduleRefine(): void {
+  if (refineTimer !== null) clearTimeout(refineTimer);
+  const wait = Math.max(0, lastProjectAt + REFINE_AFTER_MS - performance.now());
+  refineTimer = setTimeout(() => {
+    refineTimer = null;
+    if (!lastPublishedPreview) return;
+    if (performance.now() - lastProjectAt < REFINE_AFTER_MS) {
+      scheduleRefine();
+      return;
+    }
+    refining = true;
+    void run();
+  }, wait);
+}
 
 /**
  * The image whose histogram the main thread already has (§4.2).
@@ -147,10 +200,21 @@ async function run(): Promise<void> {
       const wanted = current.source.assetId;
       if (wanted !== '' && engine.imageAssetId !== wanted) break;
 
+      // Overtaken, and a frame went out recently: drop this run. Overtaken but
+      // the screen has waited too long: finish it, it is still newer than the
+      // frame on screen, and the next pass picks up the newest document.
+      const isStale = (): boolean =>
+        latestRequest !== requestId && performance.now() - lastPublishedAt < MAX_FRAME_GAP_MS;
+
       try {
-        const frame = await engine.update(current, () => latestRequest !== requestId);
+        const preview = !refining;
+        refining = false;
+        const frame = await engine.update(current, isStale, { preview });
         if (!frame) continue;
-        if (latestRequest !== requestId) continue;
+        if (isStale()) continue;
+        lastPublishedAt = performance.now();
+        lastPublishedPreview = frame.preview;
+        if (frame.preview) scheduleRefine();
         // One copy, exact length, so the engine keeps its own buffer and the
         // rest can be transferred rather than cloned.
         const instances = frame.instances.slice(0, frame.count * INSTANCE_STRIDE);
@@ -244,6 +308,7 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
     // A new image for the same asset id invalidates the cached working copy.
     project = message.project;
     latestRequest = message.requestId;
+    lastProjectAt = performance.now();
     void run();
   }
 };
