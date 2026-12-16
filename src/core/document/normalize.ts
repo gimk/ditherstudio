@@ -600,11 +600,11 @@ export function normalizeChannels(input: unknown): DerivedChannel[] {
 export function normalizeLayer(input: unknown): Layer | null {
   if (!isObj(input)) return null;
   const d = createDefaultLayer();
-  return {
+  const layer: Layer = {
     id: str(input.id, '') || newId(),
     name: str(input.name, d.name),
     visible: bool(input.visible, d.visible),
-    opacity: num(input.opacity, d.opacity),
+    opacity: clamp01(num(input.opacity, d.opacity)),
     blend: blend(input.blend, d.blend),
     grid: normalizeGrid(input.grid),
     sampling: normalizeSampling(input.sampling),
@@ -613,6 +613,56 @@ export function normalizeLayer(input: unknown): Layer | null {
     order: normalizeOrder(input.order),
     innerBlend: blend(input.innerBlend, d.innerBlend),
   };
+  if (typeof input.gridFrom === 'string' && input.gridFrom !== '') {
+    layer.gridFrom = input.gridFrom;
+  }
+  return layer;
+}
+
+/**
+ * Resolves `gridFrom` references across layers in place:
+ * - drops `gridFrom` when the target does not exist or is the layer itself;
+ * - follows chains to their root;
+ * - breaks cycles by dropping `gridFrom` on the layer that closes the cycle.
+ */
+export function normalizeGridFromLinks(layers: Layer[]): void {
+  const byId = new Map<string, Layer>();
+  for (const layer of layers) {
+    if (!byId.has(layer.id)) byId.set(layer.id, layer);
+  }
+
+  for (const layer of layers) {
+    if (!layer.gridFrom) continue;
+    const visited = new Set<string>([layer.id]);
+    let curr: Layer | undefined = layer;
+    let root: Layer | undefined;
+
+    while (curr?.gridFrom) {
+      const target = byId.get(curr.gridFrom);
+      if (!target) {
+        if (curr === layer) delete layer.gridFrom;
+        else root = curr;
+        break;
+      }
+      if (visited.has(target.id)) {
+        delete curr.gridFrom;
+        root = curr === layer ? undefined : curr;
+        break;
+      }
+      visited.add(target.id);
+      curr = target;
+      if (!curr.gridFrom) {
+        root = curr;
+        break;
+      }
+    }
+
+    if (root && root.id !== layer.id) {
+      layer.gridFrom = root.id;
+    } else {
+      delete layer.gridFrom;
+    }
+  }
 }
 
 export function normalizeLayers(input: unknown): Layer[] {
@@ -623,7 +673,9 @@ export function normalizeLayers(input: unknown): Layer[] {
       if (layer) out.push(layer);
     }
   }
-  return out.length > 0 ? out : [createDefaultLayer()];
+  const layers = out.length > 0 ? out : [createDefaultLayer()];
+  normalizeGridFromLinks(layers);
+  return layers;
 }
 
 /* -------------------------------------------------------------------------- */

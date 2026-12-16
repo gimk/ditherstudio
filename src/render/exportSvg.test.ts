@@ -187,3 +187,34 @@ describe('svgFontFamily', () => {
     expect(svgFontFamily("a'b\"c")).toBe("'abc', monospace");
   });
 });
+
+describe('multi-layer writeSvg', () => {
+  it('writes one <g> per layer with opacity and mix-blend-mode', () => {
+    const mk = (x: number) => {
+      const buf = createInstanceBuffer(1);
+      buf.count = 1;
+      buf.data[F.x] = x;
+      buf.data[F.y] = 10;
+      buf.data[F.sx] = 10;
+      buf.data[F.sy] = 10;
+      buf.data[F.r] = 1;
+      buf.data[F.a] = 1;
+      buf.data[F.p0] = SHAPE_CIRCLE;
+      return buf;
+    };
+
+    const out = writeSvg({
+      width: 100,
+      height: 100,
+      backgroundCount: 0,
+      layers: [
+        { id: 'a', instances: mk(10), opacity: 0.5, blend: 'multiply', innerBlend: 'normal' },
+        { id: 'b', instances: mk(20), opacity: 1, blend: 'difference', innerBlend: 'screen' },
+      ],
+    });
+
+    expect(out).toContain('<g id="layer-0" opacity="0.5" style="mix-blend-mode:multiply">');
+    expect(out).toContain('<g id="layer-1" style="mix-blend-mode:difference">');
+    expect(out).toContain('#layer-1>*{mix-blend-mode:screen}');
+  });
+});

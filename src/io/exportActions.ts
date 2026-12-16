@@ -8,9 +8,9 @@ import { getBlob, loadImage } from '../assets/assetStore';
 import { loadImageSetManifest } from '../assets/imageSets';
 import { normalizeProject } from '../core/document/normalize';
 import type { Project } from '../core/document/types';
-import { getExportSource, type ExportSource } from '../render/exportSource';
+import { getExportSource, type ExportLayerSource, type ExportSource } from '../render/exportSource';
 import { renderPng } from '../render/exportPng';
-import { usedImageIndexes, writeSvg, type SvgImage } from '../render/exportSvg';
+import { usedImageIndexes, writeSvg, type SvgImage, type SvgLayerOptions } from '../render/exportSvg';
 import type { AppStore } from '../ui/store/appStore';
 import { withSafeColumns } from '../ui/store/appStore';
 import { exportFileName } from './fileName';
@@ -46,7 +46,10 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 
 function requireSource(): ExportSource {
   const source = getExportSource();
-  if (!source || source.instances.count <= 0) throw new Error('Nothing to export yet. Open an image first.');
+  const hasContent =
+    source !== null &&
+    (source.backgroundCount > 0 || source.exportLayers.some((layer) => layer.instances.count > 0));
+  if (!source || !hasContent) throw new Error('Nothing to export yet. Open an image first.');
   return source;
 }
 
@@ -69,9 +72,9 @@ export async function downloadPng(
 /* -------------------------------------------------------------------------- */
 
 /** Asset ids of the images the renderer holds, by index (images that did not decode are left out). */
-async function imageItems(source: ExportSource): Promise<string[]> {
-  const items = (await loadImageSetManifest(source.setId)).items;
-  if (source.imageFailed <= 0) return items;
+async function imageItems(layer: ExportLayerSource): Promise<string[]> {
+  const items = (await loadImageSetManifest(layer.setId)).items;
+  if (layer.imageFailed <= 0) return items;
   const good: string[] = [];
   for (const id of items) {
     if (await loadImage(id).then(() => true, () => false)) good.push(id);
@@ -79,40 +82,52 @@ async function imageItems(source: ExportSource): Promise<string[]> {
   return good;
 }
 
-/** The SVG text for the newest frame, with the images and the custom font embedded. */
+/** The SVG text for the newest frame, with the images and custom fonts embedded per layer. */
 export async function buildSvgText(source: ExportSource): Promise<string> {
-  const images = new Map<number, SvgImage>();
-  const indexes = usedImageIndexes(source.instances);
-  if (indexes.length > 0 && source.setId) {
-    const items = await imageItems(source);
-    for (const index of indexes) {
-      const id = items[index];
-      const blob = id ? await getBlob(id) : undefined;
-      if (!blob) continue;
-      images.set(index, { href: await blobToDataUrl(blob), aspect: source.imageAspect?.[index] ?? 1 });
+  const layers: SvgLayerOptions[] = [];
+  for (const layer of source.exportLayers) {
+    const images = new Map<number, SvgImage>();
+    const indexes = usedImageIndexes(layer.instances);
+    if (indexes.length > 0 && layer.setId) {
+      const items = await imageItems(layer);
+      for (const index of indexes) {
+        const id = items[index];
+        const blob = id ? await getBlob(id) : undefined;
+        if (!blob) continue;
+        images.set(index, { href: await blobToDataUrl(blob), aspect: layer.imageAspect?.[index] ?? 1 });
+      }
     }
-  }
 
-  let fontFaceCss: string | undefined;
-  const font = source.font;
-  if (source.glyphAtlas && font?.assetId) {
-    const blob = await getBlob(font.assetId);
-    if (blob) {
-      const family = font.family.replace(/["'\\]/g, '');
-      fontFaceCss = `@font-face{font-family:'${family}';src:url(${await blobToDataUrl(blob)});}`;
+    let fontFaceCss: string | undefined;
+    const font = layer.font;
+    if (layer.glyphAtlas && font?.assetId) {
+      const blob = await getBlob(font.assetId);
+      if (blob) {
+        const family = font.family.replace(/["'\\]/g, '');
+        fontFaceCss = `@font-face{font-family:'${family}';src:url(${await blobToDataUrl(blob)});}`;
+      }
     }
+
+    layers.push({
+      id: layer.id,
+      name: layer.name,
+      instances: layer.instances,
+      opacity: layer.opacity,
+      blend: layer.blend,
+      innerBlend: layer.innerBlend,
+      glyphAtlas: layer.glyphAtlas,
+      fontFamily: font?.family,
+      fontFaceCss,
+      images,
+    });
   }
 
   return writeSvg({
     width: source.canvasWidth,
     height: source.canvasHeight,
-    instances: source.instances,
+    background: source.background,
     backgroundCount: source.backgroundCount,
-    innerBlend: source.innerBlend,
-    glyphAtlas: source.glyphAtlas,
-    fontFamily: font?.family,
-    fontFaceCss,
-    images,
+    layers,
   });
 }
 

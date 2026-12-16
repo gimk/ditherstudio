@@ -1,23 +1,32 @@
 /**
  * What the exporters read: the newest frame and the inputs the viewport draws it
  * with. The viewport publishes it after each frame (`ViewportArea`), the export
- * actions read it on click. A small module store, not a copy of engine work:
- * the instance buffer, glyph atlas and image-set pixels are the same objects the
- * renderer uses.
+ * actions read it on click.
  */
 
-import type { FontRef } from '../core/document/types';
+import type { BlendMode, FontRef } from '../core/document/types';
+import type { InstanceBuffer } from '../core/instances/types';
+import type { GlyphAtlas } from './atlas/glyphAtlas';
 import type { PngSource } from './exportPng';
+import type { ImageSetTextures } from './renderer';
+
+export interface ExportLayerSource {
+  id: string;
+  name: string;
+  instances: InstanceBuffer;
+  opacity: number;
+  blend: BlendMode;
+  innerBlend: BlendMode;
+  glyphAtlas: GlyphAtlas | null;
+  imageSet: ImageSetTextures | null;
+  font: FontRef | null;
+  setId: string;
+  imageAspect: Float32Array | null;
+  imageFailed: number;
+}
 
 export interface ExportSource extends PngSource {
-  /** The layer's glyph font, or null when the content has no glyphs. */
-  font: FontRef | null;
-  /** The image-set manifest id, or '' when the content has no images. */
-  setId: string;
-  /** Aspects of the decoded images, to size them in the SVG. */
-  imageAspect: Float32Array | null;
-  /** Images of the manifest that did not decode (their indexes are skipped). */
-  imageFailed: number;
+  exportLayers: readonly ExportLayerSource[];
 }
 
 let current: ExportSource | null = null;

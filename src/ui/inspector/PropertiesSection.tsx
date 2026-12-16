@@ -31,7 +31,7 @@ import { DeferredColorInput, PrecisionSlider } from '../widgets/controlPrimitive
 import { Menu, type MenuItem } from '../widgets/Menu';
 import { colorToHex, hexToColor } from './colorHex';
 import { Hint, useGestureEnd } from './controlKit';
-import { useDocumentSlice, useLayer, useUpdateProject } from './layerEdit';
+import { useDocumentSlice, useLayer, useSelectedLayerIndex, useUpdateProject } from './layerEdit';
 import { ChainEditor } from './links/ChainEditor';
 import { useOpenEditor, type WriteOpts } from './links/chainContext';
 import { setFormulaDraft, useFormulaDraft } from './links/formulaDrafts';
@@ -305,6 +305,7 @@ const PropertyRow: React.FC<{
   const updateProject = useUpdateProject();
   const gesture = useGestureEnd();
   const { openKey, setOpenKey } = useOpenEditor();
+  const layerIndex = useSelectedLayerIndex();
   const [pickerOpen, setPickerOpen] = useState(false);
   // The "Link to" dropdown hangs from the row, so it opens under the whole row.
   const rowMainRef = useRef<HTMLDivElement>(null);
@@ -554,6 +555,7 @@ const PropertyRow: React.FC<{
           target={def.prop}
           expr={expr}
           spec={spec}
+          layerIndex={layerIndex}
           draftKey={editorKey}
           onCommit={(nextExpr, opts) => commitLink(nextExpr, opts)}
           onUnlink={goFixed}

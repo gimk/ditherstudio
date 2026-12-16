@@ -12,6 +12,7 @@ import { SHEET_WIDTH, useStoredWidth } from '../workspace/panelWidth';
 import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
+import { LayersPanel } from '../../inspector/LayersPanel';
 import { SourceSettings } from './SourceViews';
 import { LinkedBadge } from './LinkedBadge';
 import { StepTitle } from './Popover';
@@ -22,6 +23,7 @@ const TABS: readonly { id: SheetTab; label: string }[] = [
   { id: 'grid', label: '1 Grid' },
   { id: 'content', label: '2 Content' },
   { id: 'drive', label: '3 Drive' },
+  { id: 'layers', label: 'Layers' },
 ];
 
 function renderBody(tab: SheetTab): React.ReactNode {
@@ -34,6 +36,8 @@ function renderBody(tab: SheetTab): React.ReactNode {
       return <ContentStep />;
     case 'drive':
       return <DriveStep />;
+    case 'layers':
+      return <LayersPanel />;
   }
 }
 

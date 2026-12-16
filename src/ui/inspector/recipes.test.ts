@@ -23,6 +23,7 @@ describe('recipes', () => {
       'inkDots',
       'radial',
       'triangles',
+      'colorHalftone',
     ]);
     expect(findRecipe('halftone')?.label).toBe('Halftone');
     expect(findRecipe('ascii')?.label).toBe('ASCII');
@@ -266,6 +267,33 @@ describe('recipes', () => {
     for (const id of ['engraving', 'pointillism', 'inkDots', 'radial', 'triangles']) {
       const project = findRecipe(id as never)!.apply(createDefaultProject());
       expect(normalizeProject(project), id).toEqual(project);
+    }
+  });
+
+  it('colorHalftone creates three CMY multiply circle layers on white background', () => {
+    const project = findRecipe('colorHalftone')!.apply(createDefaultProject());
+    expect(project.canvas.background).toEqual({ r: 1, g: 1, b: 1, a: 1 });
+    expect(project.layers).toHaveLength(3);
+
+    const [y, m, c] = project.layers;
+    expect(y.grid.rotation).toBe(0);
+    expect(m.grid.rotation).toBe(75);
+    expect(c.grid.rotation).toBe(15);
+
+    for (const [layer, ch, color] of [
+      [y, 'yellow', { r: 1, g: 1, b: 0, a: 1 }],
+      [m, 'magenta', { r: 1, g: 0, b: 1, a: 1 }],
+      [c, 'cyan', { r: 0, g: 1, b: 1, a: 1 }],
+    ] as const) {
+      expect(layer.blend).toBe('multiply');
+      expect(layer.opacity).toBe(1);
+      expect(layer.gridFrom).toBeUndefined();
+      expect(layer.grid.preset).toBe('square');
+      expect(layer.content).toEqual({ type: 'shape', shape: 'circle' });
+      expect(layer.props.color).toEqual({ kind: 'const', value: color });
+      expect(layer.props.size?.kind).toBe('link');
+      const link = layer.props.size?.kind === 'link' ? readLink(layer.props.size.expr) : null;
+      expect(link && isNumberLink(link) ? link.channel : null).toBe(ch);
     }
   });
 });

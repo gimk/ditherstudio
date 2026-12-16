@@ -6,7 +6,7 @@
 
 import React from 'react';
 
-import { useDocumentSlice } from '../../inspector/layerEdit';
+import { useDocumentSlice, useSelectedLayerId } from '../../inspector/layerEdit';
 import { useDraftCount } from '../../inspector/links/formulaDrafts';
 import { linkedCount } from '../../inspector/links/linkModel';
 
@@ -14,7 +14,8 @@ export const LinkedBadge: React.FC<{ verbose?: boolean; errorsOnly?: boolean }> 
   verbose = false,
   errorsOnly = false,
 }) => {
-  const count = useDocumentSlice(linkedCount);
+  const layerId = useSelectedLayerId();
+  const count = useDocumentSlice((project) => linkedCount(project, layerId));
   const errors = useDraftCount('prop:');
   if (errors === 0 && (count === 0 || errorsOnly)) return null;
   const title =

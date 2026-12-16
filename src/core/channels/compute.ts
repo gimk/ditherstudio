@@ -165,6 +165,29 @@ export class ChannelStore {
         return out;
       }
 
+      case 'cyan':
+      case 'magenta':
+      case 'yellow': {
+        const source = id === 'cyan' ? s.r : id === 'magenta' ? s.g : s.b;
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i += 1) {
+          out[i] = this.isTransparent(i) ? 0 : 1 - linearToSrgbLut(source[i]);
+        }
+        return out;
+      }
+
+      case 'black': {
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i += 1) {
+          if (this.isTransparent(i)) continue;
+          const r = linearToSrgbLut(s.r[i]);
+          const g = linearToSrgbLut(s.g[i]);
+          const b = linearToSrgbLut(s.b[i]);
+          out[i] = 1 - Math.max(r, g, b);
+        }
+        return out;
+      }
+
       case 'brightness': {
         const out = new Float32Array(n);
         for (let i = 0; i < n; i += 1) out[i] = this.lightness(i);

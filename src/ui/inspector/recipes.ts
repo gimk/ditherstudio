@@ -15,7 +15,7 @@
  */
 
 import type { Color, Expr, Layer, Project, PropValue, PropertyId } from '../../core/document/types';
-import { DEFAULT_GRID_COMMON } from '../../core/document/defaults';
+import { createDefaultLayer, DEFAULT_GRID_COMMON, newId } from '../../core/document/defaults';
 import { charsetChars } from '../../core/content/charsets';
 import { glyphLevels, makeGlyphContent, type GlyphContent } from '../../core/content/glyphs';
 import { makeImageContent } from '../../core/content/imageSet';
@@ -41,14 +41,15 @@ export type RecipeId =
   | 'pointillism'
   | 'inkDots'
   | 'radial'
-  | 'triangles';
+  | 'triangles'
+  | 'colorHalftone';
 
 export interface Recipe {
   id: RecipeId;
   label: string;
   /** One line under the button: what the look is. */
   description: string;
-  apply(project: Project): Project;
+  apply(project: Project, layerId?: string): Project;
 }
 
 /**
@@ -66,12 +67,18 @@ function withLayerProps(
   return { ...layer, props, order: { by: 'grid' }, innerBlend: 'normal', ...draw };
 }
 
-/** Replace the first layer and the background: the shape every recipe has. */
-function firstLayer(project: Project, background: Color, make: (layer: Layer) => Layer): Project {
+/** Replace the target layer (or first layer) and the background: the shape single-layer recipes have. */
+function firstLayer(
+  project: Project,
+  background: Color,
+  make: (layer: Layer) => Layer,
+  layerId?: string,
+): Project {
+  const targetId = layerId && project.layers.some((l) => l.id === layerId) ? layerId : project.layers[0]?.id;
   return {
     ...project,
     canvas: { ...project.canvas, background },
-    layers: project.layers.map((layer, index) => (index === 0 ? make(layer) : layer)),
+    layers: project.layers.map((layer) => (layer.id === targetId ? make(layer) : layer)),
   };
 }
 
@@ -415,22 +422,68 @@ export const RECIPES: readonly Recipe[] = [
     id: 'triangles',
     label: 'Triangles',
     description: 'A low-poly look: alternating triangles in the cell colour',
-    apply: (project) =>
-      firstLayer(project, BLACK, (layer) =>
-        withLayerProps(
+    apply: (project, layerId) =>
+      firstLayer(
+        project,
+        BLACK,
+        (layer) =>
+          withLayerProps(
+            {
+              ...layer,
+              grid: { preset: 'triangle', columns: 60, ...DEFAULT_GRID_COMMON },
+              content: { type: 'shape', shape: 'triangle' },
+            },
+            {
+              color: linked(makeLink('color', 'color')),
+              size: constant(1),
+              opacity: constant(1),
+              rotation: constant(0),
+            },
+          ),
+        layerId,
+      ),
+  },
+  {
+    id: 'colorHalftone',
+    label: 'Color halftone (CMY)',
+    description: 'Three angled circle screens in yellow, magenta and cyan, multiplied on white',
+    apply: (project) => {
+      const specs: Array<{
+        name: string;
+        rotation: number;
+        channel: 'yellow' | 'magenta' | 'cyan';
+        color: Color;
+      }> = [
+        { name: 'Yellow', rotation: 0, channel: 'yellow', color: { r: 1, g: 1, b: 0, a: 1 } },
+        { name: 'Magenta', rotation: 75, channel: 'magenta', color: { r: 1, g: 0, b: 1, a: 1 } },
+        { name: 'Cyan', rotation: 15, channel: 'cyan', color: { r: 0, g: 1, b: 1, a: 1 } },
+      ];
+      const layers: Layer[] = specs.map(({ name, rotation, channel, color }) => {
+        const base = createDefaultLayer(newId());
+        return withLayerProps(
           {
-            ...layer,
-            grid: { preset: 'triangle', columns: 60, ...DEFAULT_GRID_COMMON },
-            content: { type: 'shape', shape: 'triangle' },
+            ...base,
+            name,
+            visible: true,
+            opacity: 1,
+            blend: 'multiply',
+            grid: { preset: 'square', columns: 60, ...DEFAULT_GRID_COMMON, rotation },
+            content: { type: 'shape', shape: 'circle' },
           },
           {
-            color: linked(makeLink('color', 'color')),
-            size: constant(1),
+            color: constant(color),
+            size: linked(setRange(makeLink('size', channel), 0, 1.42)),
             opacity: constant(1),
             rotation: constant(0),
           },
-        ),
-      ),
+        );
+      });
+      return {
+        ...project,
+        canvas: { ...project.canvas, background: WHITE },
+        layers,
+      };
+    },
   },
 ];
 

@@ -65,8 +65,9 @@ function withAdjust(adjust: AdjustSpec, layer?: Partial<Layer>): Project {
  * same engine are two views of the same `Float32Array`, and comparing them later
  * would compare the second frame with itself.
  */
-function records(frame: { instances: Float32Array; count: number }): number[] {
-  return [...frame.instances.slice(0, frame.count * INSTANCE_STRIDE)];
+function records(frame: { layers: readonly { instances: Float32Array; count: number }[] }): number[] {
+  const layer = frame.layers[0];
+  return [...layer.instances.slice(0, layer.count * INSTANCE_STRIDE)];
 }
 
 describe('the adjust stage', () => {
@@ -91,12 +92,11 @@ describe('the adjust stage', () => {
 
   it('re-runs nothing but the bindings for a colour edit', async () => {
     const engine = engineWithImage();
-    await engine.update(withAdjust({ contrast: 40 }));
+    const project = withAdjust({ contrast: 40 });
+    await engine.update(project);
 
-    const project = createDefaultProject();
     const edited: Project = {
       ...project,
-      adjust: { contrast: 40 },
       layers: [
         {
           ...project.layers[0],
@@ -142,7 +142,7 @@ describe('the adjust stage', () => {
     const engine = engineWithImage();
     const blurred = await engine.update(withAdjust({ blur: 3, sharpen: 20 }));
     expect(blurred).not.toBeNull();
-    expect(blurred!.count).toBeGreaterThan(0);
+    expect(blurred!.layers[0].count).toBeGreaterThan(0);
   });
 });
 

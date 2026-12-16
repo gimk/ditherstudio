@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { BlendMode } from '../../core/document/types';
 import type { InstanceBuffer } from '../../core/instances/types';
 import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
-import { Renderer, type Color, type ImageSetTextures } from '../../render/renderer';
+import { Renderer, type Color, type ImageSetTextures, type RenderLayer } from '../../render/renderer';
 import { fitView, panBy, worldToScreen, zoomAt, type View } from '../../render/viewport';
 
 /**
@@ -29,30 +29,31 @@ const WHEEL_ZOOM_SPEED = 0.0015;
 /** Pinch arrives as a wheel event with ctrlKey and much smaller deltas. */
 const PINCH_ZOOM_SPEED = 0.01;
 
+const EMPTY_INSTANCES: InstanceBuffer = {
+  count: 0,
+  data: new Float32Array(0),
+  drawOrder: new Uint32Array(0),
+};
+const EMPTY_ATLASES = new Map<string, GlyphAtlas | null>();
+const EMPTY_IMAGE_SETS = new Map<string, ImageSetTextures | null>();
+
 export interface ViewportProps {
-  instances: InstanceBuffer;
+  /** Single-layer convenience buffer (e.g. HoverPreview). */
+  instances?: InstanceBuffer;
+  /** Multi-layer frame: background + visible layers bottom to top. */
+  backgroundInstances?: InstanceBuffer;
+  layers?: readonly RenderLayer[];
   /** Content size in output units. */
   contentWidth: number;
   contentHeight: number;
-  /**
-   * The glyph SDF atlas for the current layer, from `useGlyphAtlas`. Absent or
-   * null means no glyph layer is on screen, and glyph instances draw nothing.
-   */
+  /** Per-layer glyph SDF atlases. */
+  glyphAtlases?: ReadonlyMap<string, GlyphAtlas | null>;
+  /** Per-layer image-set thumbnails. */
+  imageSets?: ReadonlyMap<string, ImageSetTextures | null>;
+  /** Single-layer convenience props. */
   glyphAtlas?: GlyphAtlas | null;
-  /**
-   * The thumbnails of the current image set, from `useImageSet`. Absent or null
-   * means no mosaic is on screen, and image instances draw nothing.
-   */
   imageSet?: ImageSetTextures | null;
-  /**
-   * How the layer's instances overlap (`layer.innerBlend`, §4.8). `normal` is the
-   * plain draw. The canvas background, when there is one, is always normal.
-   */
   innerBlend?: BlendMode;
-  /**
-   * Leading instance records that are the canvas background (0 or 1). Those are
-   * drawn with normal blending whatever `innerBlend` says.
-   */
   backgroundCount?: number;
   /** The area around the canvas. Not the document background. */
   background?: Color;
@@ -82,8 +83,12 @@ export interface ViewportProps {
  */
 export const Viewport: React.FC<ViewportProps> = ({
   instances,
+  backgroundInstances,
+  layers,
   contentWidth,
   contentHeight,
+  glyphAtlases,
+  imageSets,
   glyphAtlas = null,
   imageSet = null,
   innerBlend = 'normal',
@@ -298,27 +303,36 @@ export const Viewport: React.FC<ViewportProps> = ({
     };
   }, []);
 
-  // Instances: the engine hands a new buffer, the renderer reuses its GPU copy.
-  useEffect(() => {
-    rendererRef.current?.setInstances(instances, backgroundCount);
-  }, [instances, backgroundCount]);
+  const resolvedBg = backgroundInstances ?? instances ?? EMPTY_INSTANCES;
+  const resolvedLayers = useMemo<readonly RenderLayer[]>(() => {
+    if (layers !== undefined) return layers;
+    if (!instances || instances.count <= 0) return [];
+    return [{ id: 'single', instances, opacity: 1, blend: 'normal', innerBlend }];
+  }, [layers, instances, innerBlend]);
 
-  // Inner blend: how a layer's own instances overlap (see the renderer's blend).
-  useEffect(() => {
-    rendererRef.current?.setInnerBlend(innerBlend);
-  }, [innerBlend]);
+  const resolvedAtlases = useMemo(() => {
+    if (glyphAtlases) return glyphAtlases;
+    if (glyphAtlas) return new Map<string, GlyphAtlas | null>([['single', glyphAtlas]]);
+    return EMPTY_ATLASES;
+  }, [glyphAtlases, glyphAtlas]);
 
-  // Glyphs: the atlas changes only when the character set does (see useGlyphAtlas).
-  useEffect(() => {
-    rendererRef.current?.setGlyphAtlas(glyphAtlas);
-  }, [glyphAtlas]);
+  const resolvedImageSets = useMemo(() => {
+    if (imageSets) return imageSets;
+    if (imageSet) return new Map<string, ImageSetTextures | null>([['single', imageSet]]);
+    return EMPTY_IMAGE_SETS;
+  }, [imageSets, imageSet]);
 
-  // Images: the thumbnails change only when the image set does (see useImageSet).
-  // The renderer is created by the mount effect above, which runs first, so the
-  // set given on mount is applied here too.
   useEffect(() => {
-    rendererRef.current?.setImageSet(imageSet);
-  }, [imageSet]);
+    rendererRef.current?.setFrame(resolvedBg, backgroundCount, resolvedLayers);
+  }, [resolvedBg, backgroundCount, resolvedLayers]);
+
+  useEffect(() => {
+    rendererRef.current?.setGlyphAtlases(resolvedAtlases);
+  }, [resolvedAtlases]);
+
+  useEffect(() => {
+    rendererRef.current?.setImageSets(resolvedImageSets);
+  }, [resolvedImageSets]);
 
   useEffect(() => {
     rendererRef.current?.setBackground(background);

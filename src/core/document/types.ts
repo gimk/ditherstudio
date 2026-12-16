@@ -376,6 +376,8 @@ export interface Layer {
   opacity: number;
   blend: BlendMode; // how this layer composites onto those below
   grid: GridSpec;
+  /** Optional id of another layer whose `grid` this layer shares. */
+  gridFrom?: string;
   sampling: SamplingSpec;
   content: ContentSpec;
   props: Partial<Record<PropertyId, PropValue>>; // absent = content default
@@ -404,5 +406,5 @@ export interface Project {
   canvas: CanvasSpec;
   knobs: Knob[];
   channels: DerivedChannel[]; // user-named formulas, shared by all layers
-  layers: Layer[]; // v1 UI: exactly one
+  layers: Layer[]; // 1 to 8 layers, bottom to top
 }

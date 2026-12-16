@@ -324,15 +324,30 @@ describe('caching', () => {
   });
 });
 
+describe('CMYK ink channels', () => {
+  it('computes cyan, magenta, yellow and black from sRGB', () => {
+    const cells = cellsOf();
+    // Red in linear/sRGB: r=1, g=0, b=0 -> cyan=0, magenta=1, yellow=1, black=0
+    const s = store(samplesOf(cells, 1, 0, 0), cells);
+    expect((s.get('cyan') as Float32Array)[0]).toBeCloseTo(0);
+    expect((s.get('magenta') as Float32Array)[0]).toBeCloseTo(1);
+    expect((s.get('yellow') as Float32Array)[0]).toBeCloseTo(1);
+    expect((s.get('black') as Float32Array)[0]).toBeCloseTo(0);
+
+    // Black: r=0, g=0, b=0 -> all 1
+    const k = store(samplesOf(cells, 0, 0, 0), cells);
+    expect((k.get('cyan') as Float32Array)[0]).toBeCloseTo(1);
+    expect((k.get('magenta') as Float32Array)[0]).toBeCloseTo(1);
+    expect((k.get('yellow') as Float32Array)[0]).toBeCloseTo(1);
+    expect((k.get('black') as Float32Array)[0]).toBeCloseTo(1);
+  });
+});
+
 describe('unimplemented channels', () => {
   it('throws a named error for each', () => {
     const cells = cellsOf();
     const s = store(samplesOf(cells, 0.5, 0.5, 0.5), cells);
     for (const id of [
-      'cyan',
-      'magenta',
-      'yellow',
-      'black',
       'detail',
       'edge',
       'edgeAngle',

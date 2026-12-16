@@ -272,6 +272,30 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     group: 'Color',
   },
   {
+    source: { kind: 'channel', id: 'cyan' },
+    name: 'Cyan',
+    description: 'How much cyan ink the cell needs.',
+    group: 'Color',
+  },
+  {
+    source: { kind: 'channel', id: 'magenta' },
+    name: 'Magenta',
+    description: 'How much magenta ink the cell needs.',
+    group: 'Color',
+  },
+  {
+    source: { kind: 'channel', id: 'yellow' },
+    name: 'Yellow',
+    description: 'How much yellow ink the cell needs.',
+    group: 'Color',
+  },
+  {
+    source: { kind: 'channel', id: 'black' },
+    name: 'Black (K)',
+    description: 'How much black ink the cell needs.',
+    group: 'Color',
+  },
+  {
     source: { kind: 'channel', id: 'alpha' },
     name: 'Alpha',
     description: 'How solid the cell is, from see-through to solid.',

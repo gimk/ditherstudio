@@ -25,6 +25,7 @@ const POPOVER_KEYS: Record<string, PopoverId> = {
   g: 'grid',
   c: 'content',
   d: 'drive',
+  y: 'layers',
   l: 'looks',
 };
 

@@ -8,14 +8,15 @@
  */
 
 import type { Project } from '../core/document/types';
-import type { GlyphInput, ImageSetInput, WorkerRequest, WorkerResponse } from './messages';
+import type { GlyphInput, ImageSetInput, LayerFrameData, WorkerRequest, WorkerResponse } from './messages';
 import type { FrameTimings } from './pipeline';
 import type { InspectRequest, InspectResult } from './inspectTypes';
 
 /** A frame as the main thread receives it. */
 export interface EngineFrame {
-  instances: Float32Array;
-  count: number;
+  background: Float32Array;
+  backgroundCount: number;
+  layers: LayerFrameData[];
   canvasW: number;
   canvasH: number;
   timings: FrameTimings;
@@ -26,15 +27,15 @@ export interface EngineClient {
   /** Hand the decoded source over. The worker takes ownership of the bitmap. */
   setImage(assetId: string, bitmap: ImageBitmap): void;
   /**
-   * Hand the glyph atlas over, or null to say there is none yet. Sent on every
-   * change of `key`; the arrays are copied, so the caller keeps theirs.
+   * Hand the glyph atlas for one layer over, or null to say there is none yet.
+   * Sent on every change of `key`; the arrays are copied, so the caller keeps theirs.
    */
-  setGlyphs(glyphs: GlyphInput | null): void;
+  setGlyphs(layerId: string, glyphs: GlyphInput | null): void;
   /**
-   * Hand the colours of an image set over, or null when there is none (§4.6).
+   * Hand the colours of an image set for one layer over, or null when there is none (§4.6).
    * Copied, like the glyph order.
    */
-  setImageSet(set: ImageSetInput | null): void;
+  setImageSet(layerId: string, set: ImageSetInput | null): void;
   /** Ask for the project to be drawn. Latest wins. */
   setProject(project: Project): void;
   /** A newer frame; returns an unsubscribe. */
@@ -111,8 +112,9 @@ export function createEngineClient(): EngineClient {
       if (message.requestId < lastAccepted) return;
       lastAccepted = message.requestId;
       const frame: EngineFrame = {
-        instances: message.instances,
-        count: message.count,
+        background: message.background,
+        backgroundCount: message.backgroundCount,
+        layers: message.layers,
         canvasW: message.canvasW,
         canvasH: message.canvasH,
         timings: message.timings,
@@ -174,26 +176,27 @@ export function createEngineClient(): EngineClient {
       post({ type: 'setImage', assetId, bitmap }, [bitmap]);
     },
 
-    setGlyphs(glyphs) {
+    setGlyphs(layerId, glyphs) {
       // Like `setImage`: no requestId, the frame that follows is current.
       if (!glyphs) {
-        post({ type: 'setGlyphs', key: null });
+        post({ type: 'setGlyphs', layerId, key: null });
         return;
       }
       post({
         type: 'setGlyphs',
+        layerId,
         key: glyphs.key,
         order: glyphs.order,
         emptyTiles: glyphs.emptyTiles ?? NO_EMPTY_TILES,
       });
     },
 
-    setImageSet(set) {
+    setImageSet(layerId, set) {
       if (!set) {
-        post({ type: 'setImageSet', key: null });
+        post({ type: 'setImageSet', layerId, key: null });
         return;
       }
-      post({ type: 'setImageSet', key: set.key, count: set.count, labFill: set.labFill, labFit: set.labFit });
+      post({ type: 'setImageSet', layerId, key: set.key, count: set.count, labFill: set.labFill, labFit: set.labFit });
     },
 
     setProject(project) {

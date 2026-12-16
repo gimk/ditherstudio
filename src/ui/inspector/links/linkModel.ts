@@ -480,9 +480,13 @@ export function refersToKnob(node: unknown, id: string): boolean {
  * What reads a knob: the linked properties of the first layer (by id) and the
  * custom channels (by name), so the knob row can say what moving it changes.
  */
-export function knobUsage(project: Project, id: string): { props: PropertyId[]; channels: string[] } {
+export function knobUsage(
+  project: Project,
+  id: string,
+  layerId?: string,
+): { props: PropertyId[]; channels: string[] } {
   const props: PropertyId[] = [];
-  const layer = project.layers[0];
+  const layer = layerId ? project.layers.find((l) => l.id === layerId) : project.layers[0];
   if (layer) {
     for (const key of Object.keys(layer.props) as PropertyId[]) {
       const value = layer.props[key];
@@ -493,9 +497,9 @@ export function knobUsage(project: Project, id: string): { props: PropertyId[]; 
   return { props, channels };
 }
 
-/** How many properties of the first layer follow a link. */
-export function linkedCount(project: Project): number {
-  const layer = project.layers[0];
+/** How many properties of the layer follow a link. */
+export function linkedCount(project: Project, layerId?: string): number {
+  const layer = layerId ? project.layers.find((l) => l.id === layerId) : project.layers[0];
   if (!layer) return 0;
   return Object.values(layer.props).filter((value) => value?.kind === 'link').length;
 }

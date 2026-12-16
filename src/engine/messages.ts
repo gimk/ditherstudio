@@ -7,7 +7,7 @@
  */
 
 import type { ImageSetColors } from '../core/content/imageSet';
-import type { Project } from '../core/document/types';
+import type { BlendMode, Project } from '../core/document/types';
 import type { FrameTimings } from './pipeline';
 import type { InspectRequest, InspectResult } from './inspectTypes';
 
@@ -44,9 +44,9 @@ export interface ImageSetInput extends ImageSetColors {
 
 /** Main thread → worker. */
 export type WorkerRequest =
-  | ({ type: 'setImageSet' } & ImageSetInput)
+  | ({ type: 'setImageSet'; layerId: string } & ImageSetInput)
   /** No set, or it is still being analysed. */
-  | { type: 'setImageSet'; key: null }
+  | { type: 'setImageSet'; layerId: string; key: null }
   | {
       type: 'setImage';
       /** Asset id the pixels belong to, so the engine can cache the working copy. */
@@ -55,9 +55,9 @@ export type WorkerRequest =
       bitmap: ImageBitmap;
     }
   | { type: 'setProject'; project: Project; requestId: number }
-  | ({ type: 'setGlyphs' } & GlyphInput)
+  | ({ type: 'setGlyphs'; layerId: string } & GlyphInput)
   /** The atlas is gone (content changed, or the fonts are still loading). */
-  | { type: 'setGlyphs'; key: null }
+  | { type: 'setGlyphs'; layerId: string; key: null }
   /**
    * Summarise these expressions on the cells of the current frame, and publish a
    * heat map if `heatmapIndex` names one (`inspectTypes.ts`). Runs between
@@ -65,13 +65,25 @@ export type WorkerRequest =
    */
   | { type: 'inspect'; request: InspectRequest };
 
-/** One published frame. `instances` is transferred. */
+export interface LayerFrameData {
+  id: string;
+  instances: Float32Array;
+  count: number;
+  opacity: number;
+  blend: BlendMode;
+  innerBlend: BlendMode;
+  cellCount: number;
+}
+
+/** One published frame. `background` and each layer's `instances` are transferred. */
 export interface FrameMessage {
   type: 'frame';
   requestId: number;
-  /** `count * INSTANCE_STRIDE` floats are meaningful. */
-  instances: Float32Array;
-  count: number;
+  /** Canvas background as 0 or 1 instance record (`INSTANCE_STRIDE` floats). */
+  background: Float32Array;
+  backgroundCount: number;
+  /** Visible layers in draw order (bottom to top). */
+  layers: LayerFrameData[];
   canvasW: number;
   canvasH: number;
   timings: FrameTimings;

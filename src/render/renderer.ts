@@ -1,13 +1,13 @@
 /**
- * WebGL2 renderer for instanced cell shapes.
+ * WebGL2 renderer for instanced cell shapes and multi-layer compositing.
  *
  * Design (rework-plan.md §8):
- * - one `drawArraysInstanced` per frame, one triangle-strip quad per instance;
+ * - one `drawArraysInstanced` per layer, one triangle-strip quad per instance;
  * - per-instance attributes read straight from the interleaved InstanceBuffer;
  * - pan and zoom are a uniform, so no stage re-runs;
- * - drawing is on demand: setters schedule one `requestAnimationFrame` frame.
- *
- * `RenderBackend` is the seam a WebGPU backend can implement later.
+ * - with one visible layer at opacity 1 and blend normal, draws directly to the
+ *   default framebuffer (fast path); otherwise each layer renders to an offscreen
+ *   framebuffer and a composite pass applies opacity and blend mode.
  */
 
 import type { BlendMode } from '../core/document/types';
@@ -19,6 +19,12 @@ import {
   type InstanceBuffer,
 } from '../core/instances/types';
 import type { GlyphAtlas } from './atlas/glyphAtlas';
+import {
+  BLEND_MODE_INDEX,
+  COMPOSITE_FRAGMENT_SOURCE,
+  COMPOSITE_UNIFORM,
+  COMPOSITE_VERTEX_SOURCE,
+} from './composite';
 import { DynamicBuffer } from './gl/buffers';
 import { createGLContext, type GLContextHandle } from './gl/context';
 import { createProgram, getUniform } from './gl/program';
@@ -42,21 +48,18 @@ export interface ImageSetTextures {
   aspect: Float32Array;
 }
 
+export interface RenderLayer {
+  id: string;
+  instances: InstanceBuffer;
+  opacity: number;
+  blend: BlendMode;
+  innerBlend: BlendMode;
+}
+
 export interface RenderBackend {
-  /**
-   * Uploads the instances. `backgroundCount` (0 or 1) says how many leading
-   * records are the canvas background, which is always drawn with normal blending.
-   */
-  setInstances(buffer: InstanceBuffer, backgroundCount?: number): void;
-  /**
-   * How the layer's own instances overlap (§4.8). Applied to every instance
-   * after the background; `normal` is the single-draw path.
-   */
-  setInnerBlend(mode: BlendMode): void;
-  /** The glyph SDF atlas, or null to draw no glyphs. */
-  setGlyphAtlas(atlas: GlyphAtlas | null): void;
-  /** The image set's thumbnails, or null to draw no images. */
-  setImageSet(set: ImageSetTextures | null): void;
+  setFrame(background: InstanceBuffer, backgroundCount: number, layers: readonly RenderLayer[]): void;
+  setGlyphAtlases(atlases: ReadonlyMap<string, GlyphAtlas | null>): void;
+  setImageSets(sets: ReadonlyMap<string, ImageSetTextures | null>): void;
   /** Document size in output units; nothing is drawn outside it. */
   setCanvasRect(width: number, height: number): void;
   setView(view: View): void;
@@ -69,30 +72,46 @@ export interface RenderBackend {
 
 const DEFAULT_VIEW: View = { centerX: 0.5, centerY: 0.5, zoom: 1 };
 const DEFAULT_BACKGROUND: Color = [0.02, 0.02, 0.02, 1];
-
-/**
- * Canvas rect used before `setCanvasRect` is called: far enough out that the clip
- * never bites. A default of zero would discard every pixel instead.
- */
 const NO_CLIP = 1e7;
 
-/** A 1×1 texture, all "far outside", so a bound sampler is always complete. */
 const EMPTY_ATLAS_TEXEL = new Uint8Array([255]);
-/** One transparent texel and an aspect of 1, for the same reason. */
 const EMPTY_IMAGE_TEXEL = new Uint8Array([0, 0, 0, 0]);
 const EMPTY_ASPECT_TEXEL = new Float32Array([1]);
 
-/** Texture units: the glyph atlas, the image array, the image aspects. */
 const UNIT_ATLAS = 0;
 const UNIT_IMAGES = 1;
 const UNIT_ASPECT = 2;
 
+interface InstanceGpuSlot {
+  buffer: DynamicBuffer;
+  vao: WebGLVertexArrayObject;
+  count: number;
+  lastBuffer: InstanceBuffer | null;
+}
+
+interface AtlasGpuEntry {
+  atlas: GlyphAtlas | null;
+  texture: WebGLTexture;
+}
+
+interface ImageSetGpuEntry {
+  set: ImageSetTextures | null;
+  images: WebGLTexture;
+  imageAspect: WebGLTexture;
+  layers: number;
+}
+
+interface CompositeFbos {
+  width: number;
+  height: number;
+  layerFbo: WebGLFramebuffer;
+  layerTex: WebGLTexture;
+  accumFbo: [WebGLFramebuffer, WebGLFramebuffer];
+  accumTex: [WebGLTexture, WebGLTexture];
+}
+
 interface GLResources {
   program: WebGLProgram;
-  instances: DynamicBuffer;
-  vao: WebGLVertexArrayObject;
-  /** The atlas texture object; its contents change with `setGlyphAtlas`. */
-  atlas: WebGLTexture;
   uView: WebGLUniformLocation | null;
   uCanvasSize: WebGLUniformLocation | null;
   uAtlas: WebGLUniformLocation | null;
@@ -101,13 +120,20 @@ interface GLResources {
   uTilesPerRow: WebGLUniformLocation | null;
   uRange: WebGLUniformLocation | null;
   uAtlasReady: WebGLUniformLocation | null;
-  /** Image-set thumbnails, a texture array; contents change with `setImageSet`. */
-  images: WebGLTexture;
-  /** Width / height per image, one row of R32F texels. */
-  imageAspect: WebGLTexture;
   uImages: WebGLUniformLocation | null;
   uImageAspect: WebGLUniformLocation | null;
   uImagesReady: WebGLUniformLocation | null;
+
+  emptyAtlas: WebGLTexture;
+  emptyImages: WebGLTexture;
+  emptyAspect: WebGLTexture;
+
+  compositeProgram: WebGLProgram;
+  compositeVao: WebGLVertexArrayObject;
+  uDst: WebGLUniformLocation | null;
+  uSrc: WebGLUniformLocation | null;
+  uOpacity: WebGLUniformLocation | null;
+  uBlend: WebGLUniformLocation | null;
 }
 
 export class Renderer implements RenderBackend {
@@ -121,27 +147,21 @@ export class Renderer implements RenderBackend {
   private screenWidth = 1;
   private screenHeight = 1;
 
-  /** Last data handed to `setInstances`, so a context restore can upload it again. */
-  private lastInstances: InstanceBuffer | null = null;
-  private instanceCount = 0;
-  /** Leading records drawn with normal blending before the inner blend starts: 0 or 1. */
-  private backgroundCount = 0;
-  private innerBlend: BlendMode = 'normal';
+  private bgData: InstanceBuffer | null = null;
+  private bgCount = 0;
+  private layers: RenderLayer[] = [];
 
-  /**
-   * The atlas is kept on the CPU as well as on the GPU: `data` is what a context
-   * restore re-uploads, and rebuilding it would mean re-running the font stage.
-   */
-  private atlas: GlyphAtlas | null = null;
+  private bgSlot: InstanceGpuSlot | null = null;
+  private layerSlots: InstanceGpuSlot[] = [];
 
-  /**
-   * The image set as last uploaded, kept for a context restore like the atlas.
-   * `imageLayers` is how many layers the GPU actually holds: 0 means none.
-   */
-  private imageSet: ImageSetTextures | null = null;
-  private imageLayers = 0;
+  private atlases = new Map<string, GlyphAtlas | null>();
+  private atlasEntries = new Map<string, AtlasGpuEntry>();
 
-  /** Document size, output units. Everything outside it is discarded. */
+  private imageSets = new Map<string, ImageSetTextures | null>();
+  private imageEntries = new Map<string, ImageSetGpuEntry>();
+
+  private fbos: CompositeFbos | null = null;
+
   private canvasWidth = NO_CLIP;
   private canvasHeight = NO_CLIP;
 
@@ -154,72 +174,38 @@ export class Renderer implements RenderBackend {
       if (event === 'restored') {
         this.rebuild();
       }
-      // On 'lost', the GPU objects are gone; render() becomes a no-op until restore.
     });
     this.gl = this.handle.gl;
     this.resources = this.createResources();
-    // A complete placeholder from the start: an array sampler bound to a texture
-    // with no image is incomplete, and some drivers warn on every draw.
-    this.uploadImageSet();
   }
 
   get isContextLost(): boolean {
     return this.handle.isLost();
   }
 
-  /** Uploads the instance data. Reuses the GPU allocation while it fits. */
-  setInstances(buffer: InstanceBuffer, backgroundCount = 0): void {
+  setFrame(background: InstanceBuffer, backgroundCount: number, layers: readonly RenderLayer[]): void {
     if (this.disposed) return;
-    this.lastInstances = buffer;
-    this.instanceCount = clampInstanceCount(buffer);
-    this.backgroundCount = backgroundCount >= 1 ? 1 : 0;
-    this.uploadInstances();
+    this.bgData = background;
+    this.bgCount = backgroundCount >= 1 ? Math.min(1, clampInstanceCount(background)) : 0;
+    this.layers = [...layers];
+    this.uploadAllInstances();
     this.requestRender();
   }
 
-  /**
-   * Sets how a layer's instances overlap. Only what fixed-function blending can
-   * express is real: `normal`, `multiply` (DST_COLOR), `screen` (ONE_MINUS_SRC_COLOR)
-   * and `add`. `overlay` and `difference` need the destination colour in the shader,
-   * so they draw as `normal` until a shader pass exists.
-   */
-  setInnerBlend(mode: BlendMode): void {
+  setGlyphAtlases(atlases: ReadonlyMap<string, GlyphAtlas | null>): void {
     if (this.disposed) return;
-    if (mode === this.innerBlend) return;
-    this.innerBlend = mode;
+    this.atlases = new Map(atlases);
+    this.syncAtlases();
     this.requestRender();
   }
 
-  setView(view: View): void {
+  setImageSets(sets: ReadonlyMap<string, ImageSetTextures | null>): void {
     if (this.disposed) return;
-    this.view = view;
+    this.imageSets = new Map(sets);
+    this.syncImageSets();
     this.requestRender();
   }
 
-  /**
-   * Hands the glyph atlas to the GPU. `null` (or an empty atlas) makes glyph
-   * instances draw nothing, which is what a layer without glyphs wants.
-   */
-  setGlyphAtlas(atlas: GlyphAtlas | null): void {
-    if (this.disposed) return;
-    this.atlas = atlas;
-    this.uploadAtlas();
-    this.requestRender();
-  }
-
-  /**
-   * Hands the image set to the GPU. `null` (or an empty set) makes image
-   * instances draw nothing.
-   */
-  setImageSet(set: ImageSetTextures | null): void {
-    if (this.disposed) return;
-    if (set === this.imageSet) return;
-    this.imageSet = set;
-    this.uploadImageSet();
-    this.requestRender();
-  }
-
-  /** The document rectangle: cells that overflow it are clipped (§8 viewport). */
   setCanvasRect(width: number, height: number): void {
     if (this.disposed) return;
     const w = Number.isFinite(width) && width > 0 ? width : NO_CLIP;
@@ -227,6 +213,12 @@ export class Renderer implements RenderBackend {
     if (w === this.canvasWidth && h === this.canvasHeight) return;
     this.canvasWidth = w;
     this.canvasHeight = h;
+    this.requestRender();
+  }
+
+  setView(view: View): void {
+    if (this.disposed) return;
+    this.view = view;
     this.requestRender();
   }
 
@@ -255,7 +247,6 @@ export class Renderer implements RenderBackend {
     this.requestRender();
   }
 
-  /** Coalesces a draw into the next animation frame. */
   requestRender(): void {
     if (this.disposed || this.handle.isLost()) return;
     if (this.frameRequest !== 0) return;
@@ -274,63 +265,123 @@ export class Renderer implements RenderBackend {
 
   render(): void {
     if (this.disposed || this.handle.isLost()) return;
-
     const resources = this.resources;
     if (!resources) return;
 
     const gl = this.gl;
     const [r, g, b, a] = this.background;
+    const matrix = viewMatrix(this.view, this.screenWidth, this.screenHeight);
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.SCISSOR_TEST);
-    gl.enable(gl.BLEND);
 
-    // The drawing buffer is premultiplied, so the clear color must be too.
-    gl.clearColor(r * a, g * a, b * a, a);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    // Fast path: 0 layers, or 1 layer with opacity 1 and blend normal.
+    if (this.layers.length === 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.enable(gl.BLEND);
+      gl.clearColor(r * a, g * a, b * a, a);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.drawBackground(resources, matrix);
+      gl.bindVertexArray(null);
+      return;
+    }
 
-    if (this.instanceCount <= 0) return;
-
-    gl.useProgram(resources.program);
-    gl.bindVertexArray(resources.vao);
-
-    const matrix = viewMatrix(this.view, this.screenWidth, this.screenHeight);
-    gl.uniformMatrix3fv(resources.uView, false, matrix);
-    gl.uniform2f(resources.uCanvasSize, this.canvasWidth, this.canvasHeight);
-    this.bindAtlasUniforms(resources);
-    this.bindImageUniforms(resources);
-
-    if (resources.instances.bytes === 0) return;
-
-    const background = Math.min(this.backgroundCount, this.instanceCount);
-    if (background === 0 || this.innerBlend === 'normal') {
-      // One call: 4 vertices (triangle strip) × one instance per cell.
-      this.applyBlend(this.innerBlend);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.instanceCount);
-    } else {
-      // The background is record 0 and always normal; the rest get the inner blend.
-      this.applyBlend('normal');
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, background);
-
-      const rest = this.instanceCount - background;
-      if (rest > 0) {
-        this.applyBlend(this.innerBlend);
-        this.pointAttributes(background * INSTANCE_BYTE_STRIDE);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, rest);
-        this.pointAttributes(0);
+    if (this.layers.length === 1) {
+      const only = this.layers[0];
+      if (only.opacity >= 1 - 1e-6 && only.blend === 'normal') {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.enable(gl.BLEND);
+        gl.clearColor(r * a, g * a, b * a, a);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        this.drawBackground(resources, matrix);
+        this.drawLayer(resources, matrix, only, this.layerSlots[0]);
+        gl.bindVertexArray(null);
+        return;
       }
     }
 
+    // Multi-layer / composite path: each layer renders to layerFbo, then composites.
+    const fbos = this.ensureFbos(this.canvas.width, this.canvas.height);
+    if (!fbos) return;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.accumFbo[0]);
+    gl.enable(gl.BLEND);
+    gl.clearColor(r * a, g * a, b * a, a);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.drawBackground(resources, matrix);
+
+    let readIdx = 0;
+    for (let i = 0; i < this.layers.length; i += 1) {
+      const layer = this.layers[i];
+      const slot = this.layerSlots[i];
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.layerFbo);
+      gl.enable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.drawLayer(resources, matrix, layer, slot);
+
+      const isLast = i === this.layers.length - 1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : fbos.accumFbo[1 - readIdx]);
+      gl.disable(gl.BLEND);
+      gl.useProgram(resources.compositeProgram);
+      gl.bindVertexArray(resources.compositeVao);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, fbos.accumTex[readIdx]);
+      gl.uniform1i(resources.uDst, 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, fbos.layerTex);
+      gl.uniform1i(resources.uSrc, 1);
+
+      gl.uniform1f(resources.uOpacity, layer.opacity);
+      gl.uniform1i(resources.uBlend, BLEND_MODE_INDEX[layer.blend] ?? 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      readIdx = 1 - readIdx;
+    }
+
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(null);
+    gl.enable(gl.BLEND);
   }
 
-  /**
-   * Sets the blend function for one draw. Colour is premultiplied, so each
-   * function is written for a premultiplied source (rework-plan.md §4.8).
-   * Alpha always accumulates with the normal "over" rule, except for `add`.
-   */
+  private drawBackground(resources: GLResources, matrix: Float32Array): void {
+    const slot = this.bgSlot;
+    if (!slot || this.bgCount <= 0 || slot.buffer.bytes === 0) return;
+
+    const gl = this.gl;
+    gl.useProgram(resources.program);
+    gl.bindVertexArray(slot.vao);
+    gl.uniformMatrix3fv(resources.uView, false, matrix);
+    gl.uniform2f(resources.uCanvasSize, this.canvasWidth, this.canvasHeight);
+    this.bindEmptyTextures(resources);
+    this.applyBlend('normal');
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.bgCount);
+  }
+
+  private drawLayer(
+    resources: GLResources,
+    matrix: Float32Array,
+    layer: RenderLayer,
+    slot: InstanceGpuSlot | undefined,
+  ): void {
+    if (!slot || slot.count <= 0 || slot.buffer.bytes === 0) return;
+
+    const gl = this.gl;
+    gl.useProgram(resources.program);
+    gl.bindVertexArray(slot.vao);
+    gl.uniformMatrix3fv(resources.uView, false, matrix);
+    gl.uniform2f(resources.uCanvasSize, this.canvasWidth, this.canvasHeight);
+    this.bindAtlasUniforms(resources, layer.id);
+    this.bindImageUniforms(resources, layer.id);
+    this.applyBlend(layer.innerBlend);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, slot.count);
+  }
+
   private applyBlend(mode: BlendMode): void {
     const gl = this.gl;
     gl.enable(gl.BLEND);
@@ -346,7 +397,6 @@ export class Renderer implements RenderBackend {
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         break;
       default:
-        // normal, and overlay / difference, which fixed-function blending cannot do.
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
   }
@@ -364,7 +414,6 @@ export class Renderer implements RenderBackend {
     this.handle.dispose();
   }
 
-  /** Fits the whole content area, same margins as the `Viewport` component. */
   fitToContent(contentWidth: number, contentHeight: number): void {
     this.setView(fitView(contentWidth, contentHeight, this.screenWidth, this.screenHeight));
   }
@@ -372,31 +421,29 @@ export class Renderer implements RenderBackend {
   private createResources(): GLResources | null {
     const gl = this.gl;
     const program = createProgram(gl, SHAPE_VERTEX_SOURCE, SHAPE_FRAGMENT_SOURCE, 'shape');
-    const instances = new DynamicBuffer(gl, gl.DYNAMIC_DRAW);
+    const compositeProgram = createProgram(
+      gl,
+      COMPOSITE_VERTEX_SOURCE,
+      COMPOSITE_FRAGMENT_SOURCE,
+      'composite',
+    );
+    const compositeVao = gl.createVertexArray();
+    const emptyAtlas = gl.createTexture();
+    const emptyImages = gl.createTexture();
+    const emptyAspect = gl.createTexture();
 
-    const vao = gl.createVertexArray();
-    const atlas = gl.createTexture();
-    const images = gl.createTexture();
-    const imageAspect = gl.createTexture();
-    if (!vao || !atlas || !images || !imageAspect) {
-      instances.dispose();
-      if (vao) gl.deleteVertexArray(vao);
-      for (const texture of [atlas, images, imageAspect]) if (texture) gl.deleteTexture(texture);
+    if (!compositeVao || !emptyAtlas || !emptyImages || !emptyAspect) {
+      if (compositeVao) gl.deleteVertexArray(compositeVao);
+      for (const tex of [emptyAtlas, emptyImages, emptyAspect]) if (tex) gl.deleteTexture(tex);
       gl.deleteProgram(program);
+      gl.deleteProgram(compositeProgram);
       return null;
     }
 
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instances.name);
-    this.setupAttributes();
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this.initPlaceholderTextures(emptyAtlas, emptyImages, emptyAspect);
 
     return {
       program,
-      instances,
-      vao,
-      atlas,
       uView: getUniform(gl, program, SHAPE_UNIFORM.view),
       uCanvasSize: getUniform(gl, program, SHAPE_UNIFORM.canvasSize),
       uAtlas: getUniform(gl, program, SHAPE_UNIFORM.atlas),
@@ -405,18 +452,77 @@ export class Renderer implements RenderBackend {
       uTilesPerRow: getUniform(gl, program, SHAPE_UNIFORM.tilesPerRow),
       uRange: getUniform(gl, program, SHAPE_UNIFORM.range),
       uAtlasReady: getUniform(gl, program, SHAPE_UNIFORM.atlasReady),
-      images,
-      imageAspect,
       uImages: getUniform(gl, program, SHAPE_UNIFORM.images),
       uImageAspect: getUniform(gl, program, SHAPE_UNIFORM.imageAspect),
       uImagesReady: getUniform(gl, program, SHAPE_UNIFORM.imagesReady),
+      emptyAtlas,
+      emptyImages,
+      emptyAspect,
+      compositeProgram,
+      compositeVao,
+      uDst: getUniform(gl, compositeProgram, COMPOSITE_UNIFORM.dst),
+      uSrc: getUniform(gl, compositeProgram, COMPOSITE_UNIFORM.src),
+      uOpacity: getUniform(gl, compositeProgram, COMPOSITE_UNIFORM.opacity),
+      uBlend: getUniform(gl, compositeProgram, COMPOSITE_UNIFORM.blend),
     };
   }
 
-  /** Attribute pointers for the interleaved record; called with the VAO bound. */
+  private initPlaceholderTextures(
+    emptyAtlas: WebGLTexture,
+    emptyImages: WebGLTexture,
+    emptyAspect: WebGLTexture,
+  ): void {
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
+    gl.bindTexture(gl.TEXTURE_2D, emptyAtlas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, EMPTY_ATLAS_TEXEL);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyImages);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, EMPTY_IMAGE_TEXEL);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
+    gl.bindTexture(gl.TEXTURE_2D, emptyAspect);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, EMPTY_ASPECT_TEXEL);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private createSlot(): InstanceGpuSlot | null {
+    const gl = this.gl;
+    const buffer = new DynamicBuffer(gl, gl.DYNAMIC_DRAW);
+    const vao = gl.createVertexArray();
+    if (!vao) {
+      buffer.dispose();
+      return null;
+    }
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer.name);
+    this.setupAttributes();
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return { buffer, vao, count: 0, lastBuffer: null };
+  }
+
   private setupAttributes(firstRecordByte = 0): void {
     const gl = this.gl;
-
     const attribute = (location: number, size: number, field: number) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_BYTE_STRIDE, firstRecordByte + field);
@@ -434,49 +540,67 @@ export class Renderer implements RenderBackend {
     attribute(SHAPE_ATTRIB.setIndex, 1, INSTANCE_BYTE_OFFSET.setIndex);
   }
 
-  /**
-   * Re-points the instance attributes so that record 0 of the draw is the buffer
-   * record `firstRecordByte / INSTANCE_BYTE_STRIDE`. Used to skip the background.
-   * The VAO records the pointers, so this is undone with `pointAttributes(0)`.
-   */
-  private pointAttributes(firstRecordByte: number): void {
-    const resources = this.resources;
-    if (!resources) return;
+  private uploadSlot(slot: InstanceGpuSlot, data: InstanceBuffer, count: number): void {
     const gl = this.gl;
-    // The VAO stays bound: render() is in the middle of drawing with it.
-    gl.bindVertexArray(resources.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, resources.instances.name);
-    this.setupAttributes(firstRecordByte);
+    slot.count = count;
+    slot.lastBuffer = data;
+    if (count <= 0) return;
+    slot.buffer.upload(data.data, count * INSTANCE_STRIDE);
+    gl.bindVertexArray(slot.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer.name);
+    this.setupAttributes();
+    gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
-  private uploadInstances(): void {
-    const resources = this.resources;
-    const buffer = this.lastInstances;
-    if (!resources || !buffer || this.handle.isLost()) return;
+  private uploadAllInstances(): void {
+    if (!this.resources || this.handle.isLost()) return;
 
-    // The attribute pointers are bound to `instances.name`; reallocate keeps the name.
-    resources.instances.upload(buffer.data, this.instanceCount * INSTANCE_STRIDE);
+    if (this.bgData && this.bgCount > 0) {
+      if (!this.bgSlot) this.bgSlot = this.createSlot();
+      if (this.bgSlot) this.uploadSlot(this.bgSlot, this.bgData, this.bgCount);
+    }
 
-    this.gl.bindVertexArray(resources.vao);
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, resources.instances.name);
-    this.setupAttributes();
-    this.gl.bindVertexArray(null);
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
+    while (this.layerSlots.length < this.layers.length) {
+      const slot = this.createSlot();
+      if (!slot) break;
+      this.layerSlots.push(slot);
+    }
+    for (let i = 0; i < this.layers.length; i += 1) {
+      const slot = this.layerSlots[i];
+      if (!slot) continue;
+      const count = clampInstanceCount(this.layers[i].instances);
+      this.uploadSlot(slot, this.layers[i].instances, count);
+    }
   }
 
-  /**
-   * Uploads the glyph atlas as a single-channel texture.
-   *
-   * `UNPACK_ALIGNMENT` is 4 by default, which would skip padding bytes that R8
-   * rows do not have: set it to 1 or every row but the first shifts.
-   */
-  private uploadAtlas(): void {
-    const resources = this.resources;
-    if (!resources || this.handle.isLost()) return;
-
+  private syncAtlases(): void {
+    if (!this.resources || this.handle.isLost()) return;
     const gl = this.gl;
-    const atlas = this.atlas;
+
+    for (const [id, entry] of this.atlasEntries) {
+      if (!this.atlases.has(id)) {
+        gl.deleteTexture(entry.texture);
+        this.atlasEntries.delete(id);
+      }
+    }
+
+    for (const [id, atlas] of this.atlases) {
+      let entry = this.atlasEntries.get(id);
+      if (entry && entry.atlas === atlas) continue;
+      if (!entry) {
+        const texture = gl.createTexture();
+        if (!texture) continue;
+        entry = { atlas: null, texture };
+        this.atlasEntries.set(id, entry);
+      }
+      entry.atlas = atlas;
+      this.uploadAtlasTexture(entry.texture, atlas);
+    }
+  }
+
+  private uploadAtlasTexture(texture: WebGLTexture, atlas: GlyphAtlas | null): void {
+    const gl = this.gl;
     const usable =
       atlas !== null &&
       atlas.tilePx > 0 &&
@@ -485,44 +609,133 @@ export class Renderer implements RenderBackend {
       atlas.data.length >= atlas.width * atlas.height;
 
     gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
-    gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
     if (atlas && usable) {
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.R8,
-        atlas.width,
-        atlas.height,
-        0,
-        gl.RED,
-        gl.UNSIGNED_BYTE,
-        atlas.data,
-      );
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, atlas.width, atlas.height, 0, gl.RED, gl.UNSIGNED_BYTE, atlas.data);
     } else {
-      // One texel, "far outside": complete without mipmaps, and glyphs are
-      // switched off by the uniform anyway.
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, EMPTY_ATLAS_TEXEL);
     }
-
-    // Linear, no mipmaps: the SDF is smooth, so linear is the right filter and
-    // mipmaps would blur the outline into the padding at low zoom.
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  /** Binds the atlas on unit 0 and sets the tile arithmetic; program is in use. */
-  private bindAtlasUniforms(resources: GLResources): void {
+  private syncImageSets(): void {
+    if (!this.resources || this.handle.isLost()) return;
     const gl = this.gl;
-    const atlas = this.atlas;
+
+    for (const [id, entry] of this.imageEntries) {
+      if (!this.imageSets.has(id)) {
+        gl.deleteTexture(entry.images);
+        gl.deleteTexture(entry.imageAspect);
+        this.imageEntries.delete(id);
+      }
+    }
+
+    for (const [id, set] of this.imageSets) {
+      let entry = this.imageEntries.get(id);
+      if (entry && entry.set === set) continue;
+      if (!entry) {
+        const images = gl.createTexture();
+        const imageAspect = gl.createTexture();
+        if (!images || !imageAspect) {
+          if (images) gl.deleteTexture(images);
+          if (imageAspect) gl.deleteTexture(imageAspect);
+          continue;
+        }
+        entry = { set: null, images, imageAspect, layers: 0 };
+        this.imageEntries.set(id, entry);
+      }
+      entry.set = set;
+      entry.layers = this.uploadImageSetTextures(entry.images, entry.imageAspect, set);
+    }
+  }
+
+  private uploadImageSetTextures(
+    imagesTex: WebGLTexture,
+    aspectTex: WebGLTexture,
+    set: ImageSetTextures | null,
+  ): number {
+    const gl = this.gl;
+    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
+    const maxWidth = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const stride = set ? set.size * set.size * 4 : 0;
+    const usable = set !== null && set.count > 0 && set.size > 0 && set.pixels.length >= stride * set.count;
+    const layers = usable ? Math.min(set.count, maxLayers, maxWidth) : 0;
+
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, imagesTex);
+    if (set && layers > 0) {
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        gl.RGBA8,
+        set.size,
+        set.size,
+        layers,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        set.pixels.subarray(0, stride * layers),
+      );
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, EMPTY_IMAGE_TEXEL);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
+    gl.bindTexture(gl.TEXTURE_2D, aspectTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    if (set && layers > 0) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, layers, 1, 0, gl.RED, gl.FLOAT, set.aspect.subarray(0, layers));
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, EMPTY_ASPECT_TEXEL);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+
+    return layers;
+  }
+
+  private bindEmptyTextures(resources: GLResources): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
+    gl.bindTexture(gl.TEXTURE_2D, resources.emptyAtlas);
+    gl.uniform1i(resources.uAtlas, UNIT_ATLAS);
+    gl.uniform1f(resources.uAtlasReady, 0);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, resources.emptyImages);
+    gl.uniform1i(resources.uImages, UNIT_IMAGES);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
+    gl.bindTexture(gl.TEXTURE_2D, resources.emptyAspect);
+    gl.uniform1i(resources.uImageAspect, UNIT_ASPECT);
+    gl.uniform1f(resources.uImagesReady, 0);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private bindAtlasUniforms(resources: GLResources, layerId: string): void {
+    const gl = this.gl;
+    const entry = this.atlasEntries.get(layerId);
+    const atlas = entry?.atlas ?? null;
 
     gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
-    gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
+    gl.bindTexture(gl.TEXTURE_2D, entry ? entry.texture : resources.emptyAtlas);
     gl.uniform1i(resources.uAtlas, UNIT_ATLAS);
 
     const ready = atlas !== null && atlas.tilePx > 0 && atlas.width > 0;
@@ -538,120 +751,134 @@ export class Renderer implements RenderBackend {
     gl.uniform1f(resources.uRange, atlas.range);
   }
 
-  /**
-   * Uploads the image set: the thumbnails as a mipmapped `TEXTURE_2D_ARRAY`, and
-   * the aspects as one row of float texels the fragment stage reads by index.
-   *
-   * A set larger than the GPU's layer limit keeps its first layers; instances
-   * past them read as transparent, which `uImagesReady` would not catch, so the
-   * limit is also what `imageLayers` reports. The import cap
-   * (`MAX_SET_IMAGES`) is under the limit of every desktop GPU.
-   */
-  private uploadImageSet(): void {
-    const resources = this.resources;
-    if (!resources || this.handle.isLost()) return;
-
+  private bindImageUniforms(resources: GLResources, layerId: string): void {
     const gl = this.gl;
-    const set = this.imageSet;
-    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
-    const maxWidth = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    const stride = set ? set.size * set.size * 4 : 0;
-    const usable =
-      set !== null && set.count > 0 && set.size > 0 && set.pixels.length >= stride * set.count;
-    const layers = usable ? Math.min(set.count, maxLayers, maxWidth) : 0;
-    if (usable && layers < set.count) {
-      console.warn(`[renderer] this GPU holds ${layers} images per set; ${set.count - layers} are not drawn`);
-    }
-
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const entry = this.imageEntries.get(layerId);
 
     gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, resources.images);
-    if (set && layers > 0) {
-      gl.texImage3D(
-        gl.TEXTURE_2D_ARRAY,
-        0,
-        gl.RGBA8,
-        set.size,
-        set.size,
-        layers,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        set.pixels.subarray(0, stride * layers),
-      );
-      // Mipmaps: a mosaic cell is often a few screen pixels, and level 0 at that
-      // size would shimmer. The thumbnails are edge-padded, so a level never
-      // pulls in a dark border.
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    } else {
-      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, EMPTY_IMAGE_TEXEL);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    }
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-
-    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
-    gl.bindTexture(gl.TEXTURE_2D, resources.imageAspect);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    if (set && layers > 0) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, layers, 1, 0, gl.RED, gl.FLOAT, set.aspect.subarray(0, layers));
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, EMPTY_ASPECT_TEXEL);
-    }
-    // R32F is not filterable: nearest, and read with texelFetch anyway.
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0);
-
-    this.imageLayers = layers;
-  }
-
-  /** Binds the image array and the aspects; program is in use. */
-  private bindImageUniforms(resources: GLResources): void {
-    const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, resources.images);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, entry ? entry.images : resources.emptyImages);
     gl.uniform1i(resources.uImages, UNIT_IMAGES);
     gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
-    gl.bindTexture(gl.TEXTURE_2D, resources.imageAspect);
+    gl.bindTexture(gl.TEXTURE_2D, entry ? entry.imageAspect : resources.emptyAspect);
     gl.uniform1i(resources.uImageAspect, UNIT_ASPECT);
-    gl.uniform1f(resources.uImagesReady, this.imageLayers > 0 ? 1 : 0);
+    gl.uniform1f(resources.uImagesReady, entry && entry.layers > 0 ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private ensureFbos(width: number, height: number): CompositeFbos | null {
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    if (this.fbos && this.fbos.width === w && this.fbos.height === h) return this.fbos;
+
+    this.destroyFbos();
+    const gl = this.gl;
+
+    const makeTarget = (): { fbo: WebGLFramebuffer; tex: WebGLTexture } | null => {
+      const fbo = gl.createFramebuffer();
+      const tex = gl.createTexture();
+      if (!fbo || !tex) {
+        if (fbo) gl.deleteFramebuffer(fbo);
+        if (tex) gl.deleteTexture(tex);
+        return null;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return { fbo, tex };
+    };
+
+    const layer = makeTarget();
+    const a0 = makeTarget();
+    const a1 = makeTarget();
+    if (!layer || !a0 || !a1) {
+      for (const t of [layer, a0, a1]) {
+        if (t) {
+          gl.deleteFramebuffer(t.fbo);
+          gl.deleteTexture(t.tex);
+        }
+      }
+      return null;
+    }
+
+    this.fbos = {
+      width: w,
+      height: h,
+      layerFbo: layer.fbo,
+      layerTex: layer.tex,
+      accumFbo: [a0.fbo, a1.fbo],
+      accumTex: [a0.tex, a1.tex],
+    };
+    return this.fbos;
+  }
+
+  private destroyFbos(): void {
+    if (!this.fbos) return;
+    const gl = this.gl;
+    gl.deleteFramebuffer(this.fbos.layerFbo);
+    gl.deleteTexture(this.fbos.layerTex);
+    gl.deleteFramebuffer(this.fbos.accumFbo[0]);
+    gl.deleteTexture(this.fbos.accumTex[0]);
+    gl.deleteFramebuffer(this.fbos.accumFbo[1]);
+    gl.deleteTexture(this.fbos.accumTex[1]);
+    this.fbos = null;
+  }
+
+  private destroySlot(slot: InstanceGpuSlot): void {
+    this.gl.deleteVertexArray(slot.vao);
+    slot.buffer.dispose();
   }
 
   private destroyResources(): void {
     const resources = this.resources;
-    if (!resources) return;
     const gl = this.gl;
 
-    gl.deleteVertexArray(resources.vao);
-    gl.deleteTexture(resources.atlas);
-    gl.deleteTexture(resources.images);
-    gl.deleteTexture(resources.imageAspect);
-    resources.instances.dispose();
-    gl.deleteProgram(resources.program);
-    this.resources = null;
+    if (this.bgSlot) {
+      this.destroySlot(this.bgSlot);
+      this.bgSlot = null;
+    }
+    for (const slot of this.layerSlots) this.destroySlot(slot);
+    this.layerSlots = [];
+
+    for (const entry of this.atlasEntries.values()) gl.deleteTexture(entry.texture);
+    this.atlasEntries.clear();
+
+    for (const entry of this.imageEntries.values()) {
+      gl.deleteTexture(entry.images);
+      gl.deleteTexture(entry.imageAspect);
+    }
+    this.imageEntries.clear();
+
+    this.destroyFbos();
+
+    if (resources) {
+      gl.deleteVertexArray(resources.compositeVao);
+      gl.deleteTexture(resources.emptyAtlas);
+      gl.deleteTexture(resources.emptyImages);
+      gl.deleteTexture(resources.emptyAspect);
+      gl.deleteProgram(resources.program);
+      gl.deleteProgram(resources.compositeProgram);
+      this.resources = null;
+    }
   }
 
-  /** After `webglcontextrestored`: every GPU object must be built again. */
   private rebuild(): void {
     if (this.disposed) return;
+    this.bgSlot = null;
+    this.layerSlots = [];
+    this.atlasEntries.clear();
+    this.imageEntries.clear();
+    this.fbos = null;
     this.resources = this.createResources();
-    if (this.lastInstances) {
-      // Keep the count; only the GPU copy is gone.
-      this.instanceCount = clampInstanceCount(this.lastInstances);
-      this.uploadInstances();
-    }
-    // The atlas is kept on the CPU, so a restore does not re-run the font stage.
-    this.uploadAtlas();
-    this.uploadImageSet();
+    this.uploadAllInstances();
+    this.syncAtlases();
+    this.syncImageSets();
     this.render();
   }
 }

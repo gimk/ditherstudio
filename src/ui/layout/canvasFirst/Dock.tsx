@@ -20,6 +20,7 @@ const STEP_ITEMS: readonly DockItem[] = [
   { id: 'grid', label: 'Grid', key: 'G' },
   { id: 'content', label: 'Content', key: 'C' },
   { id: 'drive', label: 'Drive', key: 'D' },
+  { id: 'layers', label: 'Layers', key: 'Y' },
 ];
 
 const LOOKS_ITEM: DockItem = { id: 'looks', label: 'Looks', key: 'L' };

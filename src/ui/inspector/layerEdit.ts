@@ -1,11 +1,12 @@
 /**
  * Row-level document helpers for the inspector: read a slice of the document and
- * make the v1 layer (always `layers[0]`) editable in place.
+ * make the currently selected layer editable in place.
  */
 
 import { useCallback } from 'react';
 
 import type { Layer, Project } from '../../core/document/types';
+import { resolveSelectedLayer, useAppStore, useUiState } from '../store/appStore';
 import { useDocument, useDocumentStore, type UpdateOptions } from '../store/documentStore';
 
 export function useDocumentSlice<T>(
@@ -16,23 +17,44 @@ export function useDocumentSlice<T>(
   return useDocument(store, selector, isEqual);
 }
 
-/** The layer the inspector edits. v1 keeps exactly one (§7.1). */
+/** The selected layer id, falling back to the top layer. */
+export function useSelectedLayerId(): string {
+  const selectedId = useUiState((state) => state.selectedLayerId);
+  return useDocumentSlice((project) => resolveSelectedLayer(project, selectedId).id);
+}
+
+/** The selected layer's index in `project.layers`. */
+export function useSelectedLayerIndex(): number {
+  const selectedId = useUiState((state) => state.selectedLayerId);
+  return useDocumentSlice((project) => {
+    const id = resolveSelectedLayer(project, selectedId).id;
+    const idx = project.layers.findIndex((l) => l.id === id);
+    return idx >= 0 ? idx : 0;
+  });
+}
+
+/** The layer the inspector edits (selected layer, or top layer by default). */
 export function useLayer(): Layer {
-  return useDocumentSlice((project) => project.layers[0]);
+  const selectedId = useUiState((state) => state.selectedLayerId);
+  return useDocumentSlice((project) => resolveSelectedLayer(project, selectedId));
 }
 
 export type LayerEdit = (fn: (layer: Layer) => Layer, opts?: UpdateOptions) => void;
 
 export function useUpdateLayer(): LayerEdit {
-  const store = useDocumentStore();
+  const app = useAppStore();
+  const store = app.document;
   return useCallback<LayerEdit>(
     (fn, opts) => {
-      store.update((project) => ({
-        ...project,
-        layers: project.layers.map((layer, index) => (index === 0 ? fn(layer) : layer)),
-      }), opts);
+      store.update((project) => {
+        const targetId = resolveSelectedLayer(project, app.ui.getState().selectedLayerId).id;
+        return {
+          ...project,
+          layers: project.layers.map((layer) => (layer.id === targetId ? fn(layer) : layer)),
+        };
+      }, opts);
     },
-    [store],
+    [app, store],
   );
 }
 

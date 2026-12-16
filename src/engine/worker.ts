@@ -28,7 +28,7 @@
  */
 
 import { Engine } from './pipeline';
-import type { WorkerRequest, WorkerResponse } from './messages';
+import type { LayerFrameData, WorkerRequest, WorkerResponse } from './messages';
 import { INSTANCE_STRIDE } from '../core/instances/types';
 import type { Project } from '../core/document/types';
 import type { InspectRequest, InspectResult } from './inspectTypes';
@@ -217,19 +217,35 @@ async function run(): Promise<void> {
         if (frame.preview) scheduleRefine();
         // One copy, exact length, so the engine keeps its own buffer and the
         // rest can be transferred rather than cloned.
-        const instances = frame.instances.slice(0, frame.count * INSTANCE_STRIDE);
+        const transfer: Transferable[] = [];
+        const background = frame.background.slice(0, frame.backgroundCount * INSTANCE_STRIDE);
+        transfer.push(background.buffer);
+        const layers: LayerFrameData[] = frame.layers.map((layer) => {
+          const instances = layer.instances.slice(0, layer.count * INSTANCE_STRIDE);
+          transfer.push(instances.buffer);
+          return {
+            id: layer.id,
+            instances,
+            count: layer.count,
+            opacity: layer.opacity,
+            blend: layer.blend,
+            innerBlend: layer.innerBlend,
+            cellCount: layer.cellCount,
+          };
+        });
         scope.postMessage(
           {
             type: 'frame',
             requestId,
-            instances,
-            count: frame.count,
+            background,
+            backgroundCount: frame.backgroundCount,
+            layers,
             canvasW: frame.canvasW,
             canvasH: frame.canvasH,
             timings: frame.timings,
             cellCount: frame.cellCount,
           },
-          [instances.buffer],
+          transfer,
         );
         publishHistogram();
         // A new frame is new cells: an active heat map describes the old ones.
@@ -271,6 +287,7 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
   if (message.type === 'setGlyphs') {
     // The atlas decides which tile each cell draws: a new one is a new bind.
     engine.setGlyphs(
+      message.layerId,
       message.key === null
         ? null
         : { key: message.key, order: message.order, emptyTiles: message.emptyTiles },
@@ -282,6 +299,7 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
   if (message.type === 'setImageSet') {
     // The set decides which image each cell draws: a new one is a new bind.
     engine.setImageSet(
+      message.layerId,
       message.key === null
         ? null
         : { key: message.key, count: message.count, labFill: message.labFill, labFit: message.labFit },

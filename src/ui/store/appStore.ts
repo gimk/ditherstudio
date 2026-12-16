@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 
 import { createDefaultProject } from '../../core/document/defaults';
 import { normalizeProject } from '../../core/document/normalize';
-import type { Project } from '../../core/document/types';
+import type { Layer, Project } from '../../core/document/types';
 import { createDocumentStore } from './documentStore';
 import type { DocumentStore } from './documentStore';
 
@@ -225,6 +225,16 @@ export interface UiState {
    * it just has no bars and cannot run auto levels.
    */
   imageHistogram: Uint32Array | undefined;
+  /** Selected layer id, or null to select the top layer. */
+  selectedLayerId: string | null;
+}
+
+export function resolveSelectedLayer(project: Project, selectedLayerId: string | null): Layer {
+  if (selectedLayerId) {
+    const found = project.layers.find((l) => l.id === selectedLayerId);
+    if (found) return found;
+  }
+  return project.layers[project.layers.length - 1];
 }
 
 export function createDefaultUiState(): UiState {
@@ -235,6 +245,7 @@ export function createDefaultUiState(): UiState {
     cropEditing: false,
     dropping: false,
     imageHistogram: undefined,
+    selectedLayerId: null,
   };
 }
 

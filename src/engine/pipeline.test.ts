@@ -12,8 +12,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DerivedChannel, Expr, Layer, PropValue } from '../core/document/types';
-import { createDefaultProject } from '../core/document/defaults';
-import { expressionKeyInputs, readKnobValues } from './pipeline';
+import { createDefaultLayer, createDefaultProject } from '../core/document/defaults';
+import { INSTANCE_FIELD, INSTANCE_STRIDE } from '../core/instances/types';
+import { Engine, expressionKeyInputs, readKnobValues } from './pipeline';
 
 /** The key's own serialisation: sorted keys, like the engine's `key()`. */
 function serialized(value: unknown): string {
@@ -140,5 +141,75 @@ describe('readKnobValues', () => {
   it('stays silent about a knob the document does not define', () => {
     expect(readKnobValues(project, { knobs: ['gone'] })).toEqual({});
     expect(readKnobValues(project, {})).toEqual({});
+  });
+});
+
+describe('multi-layer Engine', () => {
+  function engineWith4x4(): Engine {
+    const engine = new Engine();
+    const rgba = new Uint8ClampedArray(4 * 4 * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 200;
+      rgba[i + 1] = 100;
+      rgba[i + 2] = 50;
+      rgba[i + 3] = 255;
+    }
+    engine.setImage({ assetId: 'img', width: 4, height: 4, rgba });
+    return engine;
+  }
+
+  it('computes two visible layers, skips hidden layers, and caches layer 1 when layer 2 changes', async () => {
+    const engine = engineWith4x4();
+    const base = createDefaultProject();
+    const l1 = { ...base.layers[0], id: 'l1', grid: { ...base.layers[0].grid, columns: 8 } };
+    const l2 = { ...createDefaultLayer('l2'), name: 'Layer 2', grid: { ...base.layers[0].grid, columns: 10 } };
+    const two = { ...base, layers: [l1, l2] };
+
+    const f1 = await engine.update(two);
+    expect(f1).not.toBeNull();
+    expect(f1!.layers).toHaveLength(2);
+    expect(f1!.layers[0].id).toBe('l1');
+    expect(f1!.layers[1].id).toBe('l2');
+
+    // Snapshot layer 1 instances and edit layer 2 only
+    const l1DataBefore = f1!.layers[0].instances.slice(0, f1!.layers[0].count * INSTANCE_STRIDE);
+    const l2Changed = {
+      ...two,
+      layers: [l1, { ...l2, props: { ...l2.props, size: { kind: 'const' as const, value: 0.5 } } }],
+    };
+    const f2 = await engine.update(l2Changed);
+    expect(f2).not.toBeNull();
+    expect(f2!.timings.grid).toBe(0);
+    expect(f2!.timings.sample).toBe(0);
+    expect(f2!.layers[0].instances.slice(0, f2!.layers[0].count * INSTANCE_STRIDE)).toEqual(l1DataBefore);
+
+    // Hide layer 1 -> only layer 2 in frame
+    const hidden = { ...two, layers: [{ ...l1, visible: false }, l2] };
+    const f3 = await engine.update(hidden);
+    expect(f3!.layers).toHaveLength(1);
+    expect(f3!.layers[0].id).toBe('l2');
+  });
+
+  it('gives a gridFrom layer the exact same cell centres as its source', async () => {
+    const engine = engineWith4x4();
+    const base = createDefaultProject();
+    const l1 = { ...base.layers[0], id: 'l1', grid: { ...base.layers[0].grid, columns: 6, rotation: 15 } };
+    const l2 = {
+      ...createDefaultLayer('l2'),
+      gridFrom: 'l1',
+      grid: { ...base.layers[0].grid, columns: 20, rotation: 0 },
+    };
+    const frame = await engine.update({ ...base, layers: [l1, l2] });
+    expect(frame!.layers).toHaveLength(2);
+    expect(frame!.layers[1].count).toBe(frame!.layers[0].count);
+    for (let i = 0; i < frame!.layers[0].count; i += 1) {
+      const o = i * INSTANCE_STRIDE;
+      expect(frame!.layers[1].instances[o + INSTANCE_FIELD.x]).toBeCloseTo(
+        frame!.layers[0].instances[o + INSTANCE_FIELD.x],
+      );
+      expect(frame!.layers[1].instances[o + INSTANCE_FIELD.y]).toBeCloseTo(
+        frame!.layers[0].instances[o + INSTANCE_FIELD.y],
+      );
+    }
   });
 });

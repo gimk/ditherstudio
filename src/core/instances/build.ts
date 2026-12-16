@@ -147,7 +147,6 @@ export function buildInstances(
   const visible = visibleSource(props.visible, ctx);
 
   const shape = shapeFor(layer, readNumber, count);
-  const layerOpacity = Number.isFinite(layer.opacity) ? Math.max(0, layer.opacity) : 1;
 
   // A glyph layer with no atlas yet draws nothing: no instances, no error (§4.6).
   const isGlyphs = layer.content.type === 'glyphs';
@@ -228,10 +227,8 @@ export function buildInstances(
     const sx = cells.w[i] * scale * (width.field ? width.field[i] : width.constant);
     const sy = cells.h[i] * scale * (height.field ? height.field[i] : height.constant);
 
-    // Layer opacity has no composite pass yet (one layer, §8), so it folds into
-    // the instance alpha, which looks the same and costs nothing.
     const alpha =
-      (opacity.field ? opacity.field[i] : opacity.constant) * sampleAlpha * layerOpacity;
+      (opacity.field ? opacity.field[i] : opacity.constant) * sampleAlpha;
 
     buffer.data[base + INSTANCE_FIELD.x] = cells.cx[i] + dx * cos - dy * sin;
     buffer.data[base + INSTANCE_FIELD.y] = cells.cy[i] + dx * sin + dy * cos;

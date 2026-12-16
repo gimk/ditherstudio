@@ -2,8 +2,10 @@
 
 import React from 'react';
 
+import { setLayerGridFrom } from '../../../core/document/layers';
 import { GridMainControls, GridPlacementControls } from '../GridSection';
 import { SamplingControls } from '../SamplingSection';
+import { useDocumentSlice, useLayer, useUpdateProject } from '../layerEdit';
 import { openSheet } from '../../layout/canvasFirst/uiState';
 import type { StepId } from '../../layout/canvasFirst/uiState';
 import { More } from './More';
@@ -14,10 +16,28 @@ export interface GridStepProps {
 }
 
 export const GridStep: React.FC<GridStepProps> = ({ compact = false }) => {
+  const layer = useLayer();
+  const layers = useDocumentSlice((project) => project.layers);
+  const updateProject = useUpdateProject();
+  const gridSource = layer.gridFrom ? layers.find((candidate) => candidate.id === layer.gridFrom) : undefined;
+
+  const sharedNotice = gridSource ? (
+    <div className="rework-shared-grid">
+      <p className="rework-hint">Uses the grid of {gridSource.name}.</p>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => updateProject((project) => setLayerGridFrom(project, layer.id, undefined))}
+      >
+        Use own grid
+      </button>
+    </div>
+  ) : null;
+
   if (compact) {
     return (
       <div className="step-page">
-        <GridMainControls />
+        {sharedNotice ?? <GridMainControls />}
       </div>
     );
   }
@@ -26,12 +46,18 @@ export const GridStep: React.FC<GridStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
-      <GridMainControls />
+      {sharedNotice ?? <GridMainControls />}
 
-      <More label="Placement and sampling" persistKey="grid-more">
-        <GridPlacementControls />
-        <SamplingControls />
-      </More>
+      {gridSource ? (
+        <More label="Sampling" persistKey="grid-more">
+          <SamplingControls />
+        </More>
+      ) : (
+        <More label="Placement and sampling" persistKey="grid-more">
+          <GridPlacementControls />
+          <SamplingControls />
+        </More>
+      )}
 
       <button type="button" className="btn step-next" onClick={() => openSheet(nextStep)}>
         Next: Content →

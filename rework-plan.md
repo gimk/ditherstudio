@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **in progress — Phases 0–6 done, Phase 7 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **Phases 0–7 done** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -799,10 +799,7 @@ renderer regressions.
 
 ## 11. Designed-for-later (not built, but not blocked)
 
-- **Multiple layers in the UI.** The model and renderer support them from v1; the UI adds a
-  layer list, per-layer grid, duplicate, reorder. Open question: should a layer be able to
-  *share* another layer's grid (so circles and glyphs align)? Proposed: `grid` can be
-  `{ sameAs: layerId }`.
+- **Multiple layers in the UI (built in Phase 7).** 1–8 layers, per-layer grid/content/props, duplicate, reorder, and grid sharing (`Layer.gridFrom?: string`).
 - **Cross-layer channels:** a layer reading the result of another (e.g. glyphs avoid where
   big dots are). Needs layer dependency ordering; the field-based evaluator allows it.
 - **Video and animation:** sources produce frames; a `time` channel and time-driven knobs.
@@ -828,8 +825,8 @@ renderer regressions.
 | 4 — Image-set content, color matching | done | `2bc0fca` |
 | 5 — More grid presets, overlap, draw order | done | `6040f39` |
 | 5b — UI pass: canvas-first shell, Darkroom look | done | (this commit) |
-| 6 — Export | done | (this commit) |
-| 7 | not started | |
+| 6 — Export | done | `7608fce` |
+| 7 — Multiple layers | done | (this commit) |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
 Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
@@ -944,8 +941,8 @@ canvas-first shell that replaced it.
   Levers: GPU Adjust pass (§4.2), coarse preview (§9), GPU sampling.
 - The input histogram costs ~165 ms once per new image (full working copy).
 - Not implemented yet: sampling modes gaussian / min / max (fall back to area); channels
-  detail, edge, edgeAngle, noise, cyan / magenta / yellow / black; scatter Voronoi
-  footprints; the overlay and difference blend modes; layer blend modes (Phase 7).
+  detail, edge, edgeAngle, noise; scatter Voronoi footprints; the overlay and difference
+  modes for `innerBlend` (layer composite supports all 6 blend modes in Phase 7).
 - Gradient stop positions are typed, not dragged. Gradients blend in sRGB, not OKLab.
   The level-1 `readLink` reads two-stop gradients only. The tone-curve card was not tested with a real
   pointer drag.
@@ -1029,6 +1026,7 @@ a new content type works on every grid, with every link. The looks named under
 ### Phase 7 — Multiple layers
 - Layer list UI, per-layer grid, layer blend modes, grid sharing.
 - **Milestone:** CMY color halftone as a three-layer recipe.
+- **Status:** done. See §12.1. Decisions: 1–8 layers; `Layer.gridFrom?: string` instead of `{ sameAs }` (normalized to root, cycles broken); per-layer engine stage caches and per-layer glyph atlas / image set maps; WebGL2 offscreen FBO composite pass for all 6 blend modes (`normal`, `multiply`, `screen`, `overlay`, `add`, `difference`) with a direct single-pass fast path for 1 visible layer at opacity 1 and blend normal; `cyan`, `magenta`, `yellow`, `black` channels implemented (`1 - sRGB` for CMY, `1 - max` for K); Layers panel (`Y` dock popover and `Layers` sheet tab); `Color halftone (CMY)` 3-layer recipe. Known limits: `overlay` and `difference` still fall back to `normal` for `innerBlend` (only layer-level composite supports them); `selectedLayerId` is UI-only and not persisted across reloads.
 
 ---
 

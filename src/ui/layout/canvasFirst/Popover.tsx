@@ -13,6 +13,7 @@ import { ArrowRight, X } from 'lucide-react';
 import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
+import { LayersPanel } from '../../inspector/LayersPanel';
 import { LooksGrid } from '../../inspector/RecipeBar';
 import { LinkedBadge } from './LinkedBadge';
 import { SourceQuick } from './SourceViews';
@@ -27,6 +28,7 @@ const TITLES: Record<PopoverId, string> = {
   grid: '1 Grid',
   content: '2 Content',
   drive: '3 Drive',
+  layers: 'Layers',
   looks: 'Looks',
 };
 
@@ -47,6 +49,8 @@ function renderBody(id: PopoverId): React.ReactNode {
       return <ContentStep compact />;
     case 'drive':
       return <DriveStep compact />;
+    case 'layers':
+      return <LayersPanel />;
     case 'looks':
       return <LooksGrid onPicked={closePopover} />;
   }

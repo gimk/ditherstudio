@@ -12,11 +12,10 @@
  * and tested; `renderPng` is the DOM and WebGL part.
  */
 
-import type { BlendMode } from '../core/document/types';
 import type { InstanceBuffer } from '../core/instances/types';
 import { crc32 } from '../io/zip';
 import type { GlyphAtlas } from './atlas/glyphAtlas';
-import { Renderer, type ImageSetTextures } from './renderer';
+import { Renderer, type ImageSetTextures, type RenderLayer } from './renderer';
 import type { View } from './viewport';
 
 /** Longest tile edge, px. Small enough for a strip of a 16000 px poster to stay under 130 MB. */
@@ -170,14 +169,14 @@ export class PngEncoder {
 
 /** What the renderer was drawing: the same inputs the viewport gives its `Renderer`. */
 export interface PngSource {
-  instances: InstanceBuffer;
+  background: InstanceBuffer;
   backgroundCount: number;
-  innerBlend: BlendMode;
+  layers: readonly RenderLayer[];
   /** Document size, output units. */
   canvasWidth: number;
   canvasHeight: number;
-  glyphAtlas: GlyphAtlas | null;
-  imageSet: ImageSetTextures | null;
+  glyphAtlases: ReadonlyMap<string, GlyphAtlas | null>;
+  imageSets: ReadonlyMap<string, ImageSetTextures | null>;
 }
 
 export interface PngOptions {
@@ -229,10 +228,9 @@ export async function renderPng(source: PngSource, width: number, height: number
   try {
     renderer.setBackground([0, 0, 0, 0]);
     renderer.setCanvasRect(source.canvasWidth, source.canvasHeight);
-    renderer.setGlyphAtlas(source.glyphAtlas);
-    renderer.setImageSet(source.imageSet);
-    renderer.setInnerBlend(source.innerBlend);
-    renderer.setInstances(source.instances, source.backgroundCount);
+    renderer.setGlyphAtlases(source.glyphAtlases);
+    renderer.setImageSets(source.imageSets);
+    renderer.setFrame(source.background, source.backgroundCount, source.layers);
 
     const streaming = canStreamPng();
     // The slow path (no CompressionStream) keeps the whole picture on one 2D canvas.

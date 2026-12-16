@@ -12,10 +12,10 @@ import { ImagePlus, Upload } from 'lucide-react';
 
 import type { GlyphInput, ImageSetInput } from '../../engine/messages';
 import type { FrameTimings } from '../../engine/pipeline';
-import type { Color } from '../../render/renderer';
+import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
+import type { Color, ImageSetTextures } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
-import { backgroundInstanceCount } from '../../core/instances/build';
-import { publishExportSource } from '../../render/exportSource';
+import { publishExportSource, type ExportLayerSource } from '../../render/exportSource';
 import { useAppStore, useUiState } from '../store/appStore';
 import { IMAGE_ACCEPT_ATTRIBUTE, croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
@@ -24,8 +24,8 @@ import { Viewport, type ContentRect } from './Viewport';
 import { CompareOverlay } from './canvasFirst/CompareOverlay';
 import { SURROUND_COLORS, useShell } from './canvasFirst/uiState';
 import { useEngine } from './useEngine';
-import { useGlyphAtlas } from './useGlyphAtlas';
-import { useImageSet } from './useImageSet';
+import { useGlyphAtlases } from './useGlyphAtlas';
+import { useImageSets } from './useImageSet';
 
 /**
  * A `#rrggbb` colour as the renderer's clear colour. The surround is chosen in the
@@ -74,76 +74,94 @@ export const ViewportArea: React.FC = () => {
   const app = useAppStore();
   const update = useUpdateProject();
 
-  /**
-   * The glyph atlas of the current content, or the previous one while a new set
-   * is being built (§4.6). It reaches the engine and the renderer from here
-   * because it is neither document state nor engine state: it is what a font pass
-   * makes out of the document's characters.
-   */
-  const glyphs = useGlyphAtlas();
-  const glyphInput = useMemo<GlyphInput | null>(() => {
-    const { atlas, order, key } = glyphs;
-    if (!atlas || !order) return null;
-    // One flag per tile: a cell that lands on a blank glyph draws nothing, so the
-    // instances stage can skip it instead of emitting an invisible quad.
-    const emptyTiles = new Uint8Array(atlas.glyphs.length);
-    for (let tile = 0; tile < atlas.glyphs.length; tile += 1) {
-      if (atlas.glyphs[tile].coverage === 0) emptyTiles[tile] = 1;
+  const glyphs = useGlyphAtlases();
+  const glyphInputs = useMemo<ReadonlyMap<string, GlyphInput>>(() => {
+    const map = new Map<string, GlyphInput>();
+    for (const [layerId, state] of glyphs.byLayer) {
+      const { atlas, order, key } = state;
+      if (!atlas || !order) continue;
+      const emptyTiles = new Uint8Array(atlas.glyphs.length);
+      for (let tile = 0; tile < atlas.glyphs.length; tile += 1) {
+        if (atlas.glyphs[tile].coverage === 0) emptyTiles[tile] = 1;
+      }
+      map.set(layerId, { key, order, emptyTiles });
     }
-    return { key, order, emptyTiles };
+    return map;
   }, [glyphs]);
 
-  /**
-   * The image set of the current content, or the previous one while a new set is
-   * being analysed (§4.6). Like the glyph atlas it goes to the engine and the
-   * renderer from here: it is derived from the analysis, not from the document.
-   */
-  const images = useImageSet();
-  const imageData = images.data;
-  const imageSetInput = useMemo<ImageSetInput | null>(() => {
-    if (!imageData) return null;
-    return {
-      key: imageData.key,
-      count: imageData.count,
-      labFill: imageData.labFill,
-      labFit: imageData.labFit,
-    };
-  }, [imageData]);
+  const images = useImageSets();
+  const imageSetInputs = useMemo<ReadonlyMap<string, ImageSetInput>>(() => {
+    const map = new Map<string, ImageSetInput>();
+    for (const [layerId, state] of images.byLayer) {
+      const data = state.data;
+      if (!data) continue;
+      map.set(layerId, {
+        key: data.key,
+        count: data.count,
+        labFill: data.labFill,
+        labFit: data.labFit,
+      });
+    }
+    return map;
+  }, [images]);
 
-  // `ready` false holds the last frame while the atlas or the image set builds: a
-  // glyph layer with no tiles, or a mosaic with no images, would paint an empty
-  // canvas, which reads as a flash.
-  const engine = useEngine(glyphInput, { ready: glyphs.ready && images.ready, imageSet: imageSetInput });
-
-  // The link editor's heat map is not drawn here any more: it shows in its own
-  // pop-up (`HoverPreview`, mounted by `EngineProvider`), so the frame stays visible.
+  const engine = useEngine(glyphInputs, {
+    ready: glyphs.ready && images.ready,
+    imageSetsByLayer: imageSetInputs,
+  });
 
   const assetId = useDocumentSlice((project) => project.source.assetId);
   const crop = useDocumentSlice((project) => project.source.crop);
   const canvasWidth = useDocumentSlice((project) => project.canvas.width);
   const canvasHeight = useDocumentSlice((project) => project.canvas.height);
-  // The first layer's inner blend (§4.8), and whether instance 0 is the background.
-  const innerBlend = useDocumentSlice((project) => project.layers[0]?.innerBlend ?? 'normal');
-  const backgroundCount = useDocumentSlice((project) => backgroundInstanceCount(project));
+  const docLayers = useDocumentSlice((project) => project.layers);
 
-  const layerContent = useDocumentSlice((project) => project.layers[0]?.content);
+  const glyphAtlases = useMemo<ReadonlyMap<string, GlyphAtlas | null>>(() => {
+    const map = new Map<string, GlyphAtlas | null>();
+    for (const [layerId, state] of glyphs.byLayer) map.set(layerId, state.atlas);
+    return map;
+  }, [glyphs]);
+
+  const imageSets = useMemo<ReadonlyMap<string, ImageSetTextures | null>>(() => {
+    const map = new Map<string, ImageSetTextures | null>();
+    for (const [layerId, state] of images.byLayer) map.set(layerId, state.data);
+    return map;
+  }, [images]);
 
   // The exporters (PNG, SVG) read the newest frame and what it is drawn with.
   useEffect(() => {
+    const byId = new Map(docLayers.map((l) => [l.id, l]));
+    const exportLayers: ExportLayerSource[] = engine.layers.map((layer) => {
+      const docLayer = byId.get(layer.id);
+      const content = docLayer?.content;
+      const atlas = glyphs.byLayer.get(layer.id)?.atlas ?? null;
+      const imageData = images.byLayer.get(layer.id)?.data ?? null;
+      return {
+        id: layer.id,
+        name: docLayer?.name ?? 'Layer',
+        instances: layer.instances,
+        opacity: layer.opacity,
+        blend: layer.blend,
+        innerBlend: layer.innerBlend,
+        glyphAtlas: atlas,
+        imageSet: imageData,
+        font: content?.type === 'glyphs' ? content.font : null,
+        setId: content?.type === 'images' ? content.setId : '',
+        imageAspect: imageData?.aspect ?? null,
+        imageFailed: imageData?.failed ?? 0,
+      };
+    });
     publishExportSource({
-      instances: engine.instances,
-      backgroundCount,
-      innerBlend,
+      background: engine.background,
+      backgroundCount: engine.backgroundCount,
+      layers: engine.layers,
       canvasWidth,
       canvasHeight,
-      glyphAtlas: glyphs.atlas,
-      imageSet: imageData,
-      font: layerContent?.type === 'glyphs' ? layerContent.font : null,
-      setId: layerContent?.type === 'images' ? layerContent.setId : '',
-      imageAspect: imageData?.aspect ?? null,
-      imageFailed: imageData?.failed ?? 0,
+      glyphAtlases,
+      imageSets,
+      exportLayers,
     });
-  }, [engine.instances, backgroundCount, innerBlend, canvasWidth, canvasHeight, glyphs.atlas, imageData, layerContent]);
+  }, [engine.background, engine.backgroundCount, engine.layers, canvasWidth, canvasHeight, glyphAtlases, imageSets, glyphs, images, docLayers]);
 
   const source = useUiState((state) => state.source);
   const cropEditing = useUiState((state) => state.cropEditing);
@@ -226,11 +244,11 @@ export const ViewportArea: React.FC = () => {
       onDrop={onDrop}
     >
       <Viewport
-        instances={engine.instances}
-        glyphAtlas={glyphs.atlas}
-        imageSet={imageData}
-        innerBlend={innerBlend}
-        backgroundCount={backgroundCount}
+        backgroundInstances={engine.background}
+        backgroundCount={engine.backgroundCount}
+        layers={engine.layers}
+        glyphAtlases={glyphAtlases}
+        imageSets={imageSets}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}
         background={background}

@@ -24,7 +24,7 @@ import {
   uniqueChannelName,
 } from '../../core/expr/derivedChannels';
 import { Hint, RowShell } from './controlKit';
-import { useDocumentSlice, useUpdateProject } from './layerEdit';
+import { useDocumentSlice, useSelectedLayerIndex, useUpdateProject } from './layerEdit';
 import { ChainEditor } from './links/ChainEditor';
 import { useOpenEditor, type WriteOpts } from './links/chainContext';
 import { LinkSummary } from './links/LinkSummary';
@@ -83,6 +83,7 @@ const ChannelEntry: React.FC<{
   onDelete: () => void;
 }> = ({ channel, channels, names, uses, onRename, onWriteExpr, onDelete }) => {
   const { openKey, setOpenKey } = useOpenEditor();
+  const layerIndex = useSelectedLayerIndex();
   const [confirming, setConfirming] = useState(false);
 
   const editorKey = `channel:${channel.id}`;
@@ -142,6 +143,7 @@ const ChannelEntry: React.FC<{
           target="derived"
           expr={channel.expr}
           spec={null}
+          layerIndex={layerIndex}
           excludeDerivedIds={blocked}
           onCommit={onWriteExpr}
           onClose={() => setOpenKey(null)}

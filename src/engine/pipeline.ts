@@ -25,7 +25,8 @@
  * `isStale` is checked at every boundary.
  */
 
-import type { DerivedChannel, Expr, Layer, Project } from '../core/document/types';
+import type { BlendMode, DerivedChannel, Expr, Layer, Project } from '../core/document/types';
+import { resolveLayerGrid } from '../core/document/layers';
 import {
   applyAdjust,
   computeLightnessHistogram,
@@ -36,7 +37,7 @@ import { ChannelStore } from '../core/channels/compute';
 import { emptyCells, type CellBuffer } from '../core/grid/types';
 import { buildGrid } from '../core/grid/buildGrid';
 import { backgroundInstanceCount, buildInstances, writeBackground } from '../core/instances/build';
-import { createInstanceBuffer, type InstanceBuffer } from '../core/instances/types';
+import { createInstanceBuffer, INSTANCE_STRIDE, type InstanceBuffer } from '../core/instances/types';
 import { createEvalCache, dependencies, evaluate, exprKey, type EvalContext, type Field } from '../core/expr/evaluate';
 import type { GlyphInput, ImageSetInput } from './messages';
 import { buildOverlay, describeError, drawnCellIndices, summarizeField, type OverlayFrame } from './inspect';
@@ -143,10 +144,22 @@ export interface FrameTimings {
   total: number;
 }
 
-/** What the worker sends: the instance records plus what the UI wants to show. */
-export interface EngineFrame {
+/** One visible layer's output in a frame. */
+export interface LayerFrame {
+  id: string;
   instances: Float32Array;
   count: number;
+  opacity: number;
+  blend: BlendMode;
+  innerBlend: BlendMode;
+  cellCount: number;
+}
+
+/** What the worker sends: the background, visible layers, and timings. */
+export interface EngineFrame {
+  background: Float32Array;
+  backgroundCount: number;
+  layers: LayerFrame[];
   canvasW: number;
   canvasH: number;
   timings: FrameTimings;
@@ -275,6 +288,30 @@ export function readKnobValues(project: Project, reads: unknown): Record<string,
   return values;
 }
 
+interface LayerCache {
+  cells: CellBuffer;
+  gridKey: string;
+  samples: CellSamples | null;
+  sampleKey: string;
+  channels: ChannelStore | null;
+  channelsKey: string;
+  instances: InstanceBuffer;
+  bindKey: string;
+}
+
+function createLayerCache(): LayerCache {
+  return {
+    cells: emptyCells(),
+    gridKey: '',
+    samples: null,
+    sampleKey: '',
+    channels: null,
+    channelsKey: '',
+    instances: createInstanceBuffer(0),
+    bindKey: '',
+  };
+}
+
 export class Engine {
   private image: EngineImage | null = null;
   /** Bumped on every `setImage`, so the working copy is rebuilt only then. */
@@ -282,9 +319,6 @@ export class Engine {
 
   private working: WorkingImage | null = null;
   private workingKey = '';
-
-  private cells: CellBuffer = emptyCells();
-  private gridKey = '';
 
   /**
    * Downscaled copies of the working image, one per size, so an adjust slider
@@ -308,14 +342,11 @@ export class Engine {
   private histogram: Uint32Array | null = null;
   private histogramKey = '';
 
-  private samples: CellSamples | null = null;
-  private sampleKey = '';
+  /** Per-layer stage caches, keyed by `Layer.id`. */
+  private layerCaches = new Map<string, LayerCache>();
 
-  private channels: ChannelStore | null = null;
-  private channelsKey = '';
-
-  private instances: InstanceBuffer = createInstanceBuffer(0);
-  private bindKey = '';
+  /** Canvas background instance record (0 or 1 record). */
+  private backgroundData = new Float32Array(INSTANCE_STRIDE);
 
   /**
    * The last document the engine ran, kept for `inspect`: a link preview must
@@ -323,20 +354,11 @@ export class Engine {
    */
   private project: Project | null = null;
 
-  /**
-   * Index of the layer whose stages are cached. The v1 UI has one layer (§7.1),
-   * so this is 0; it exists so an inspection for another layer says so instead of
-   * answering with the wrong cells.
-   */
-  readonly layerIndex = 0;
+  /** Per-layer glyph atlases, keyed by `Layer.id` (§4.6). */
+  private glyphsByLayer = new Map<string, GlyphInput>();
 
-  /** The glyph atlas, or null while there is none (§4.6). */
-  private glyphKey: string | null = null;
-  private glyphOrder: Int32Array | null = null;
-  private glyphEmptyTiles: Uint8Array | null = null;
-
-  /** The colours of the image set, or null while there is none (§4.6). */
-  private imageSet: ImageSetInput | null = null;
+  /** Per-layer image sets, keyed by `Layer.id` (§4.6). */
+  private imageSetsByLayer = new Map<string, ImageSetInput>();
 
   /** Timings of the last `update`, stage by stage. */
   readonly timings: FrameTimings = { image: 0, grid: 0, adjust: 0, sample: 0, bind: 0, total: 0 };
@@ -357,23 +379,32 @@ export class Engine {
   }
 
   /**
-   * The glyph atlas, or null when there is none.
+   * The glyph atlas for one layer, or null when there is none.
    *
    * Only the key is cached: the arrays are read straight by the bind stage, so
    * they must not be modified while the engine runs.
    */
-  setGlyphs(glyphs: GlyphInput | null): void {
-    this.glyphKey = glyphs ? glyphs.key : null;
-    this.glyphOrder = glyphs ? glyphs.order : null;
-    this.glyphEmptyTiles = glyphs ? glyphs.emptyTiles ?? null : null;
+  setGlyphs(layerId: string, glyphs: GlyphInput | null): void {
+    if (glyphs) this.glyphsByLayer.set(layerId, glyphs);
+    else this.glyphsByLayer.delete(layerId);
   }
 
   /**
-   * The colours of an image set, or null when there is none. Kept by reference,
-   * like the glyph arrays: the bind stage reads them as they are.
+   * The colours of an image set for one layer, or null when there is none. Kept by
+   * reference, like the glyph arrays: the bind stage reads them as they are.
    */
-  setImageSet(set: ImageSetInput | null): void {
-    this.imageSet = set;
+  setImageSet(layerId: string, set: ImageSetInput | null): void {
+    if (set) this.imageSetsByLayer.set(layerId, set);
+    else this.imageSetsByLayer.delete(layerId);
+  }
+
+  private getLayerCache(layerId: string): LayerCache {
+    let cache = this.layerCaches.get(layerId);
+    if (!cache) {
+      cache = createLayerCache();
+      this.layerCaches.set(layerId, cache);
+    }
+    return cache;
   }
 
   /** Forget everything: a new document usually means a new source too. */
@@ -382,29 +413,21 @@ export class Engine {
     this.project = null;
     this.working = null;
     this.workingKey = '';
-    this.cells = emptyCells();
-    this.gridKey = '';
     this.adjustCopies.clear();
     this.adjusted = null;
     this.adjustKey = '';
     this.histogram = null;
     this.histogramKey = '';
-    this.samples = null;
-    this.sampleKey = '';
-    this.channels = null;
-    this.channelsKey = '';
-    this.instances = createInstanceBuffer(0);
-    this.bindKey = '';
-    this.glyphKey = null;
-    this.glyphOrder = null;
-    this.glyphEmptyTiles = null;
-    this.imageSet = null;
+    this.layerCaches.clear();
+    this.glyphsByLayer.clear();
+    this.imageSetsByLayer.clear();
     this.imageSerial += 1;
   }
 
-  /** Instance records of the last run, for a caller that wants them again. */
+  /** Instance records of the first layer's last run, for callers that want them again. */
   get buffer(): InstanceBuffer {
-    return this.instances;
+    const firstId = this.project?.layers[0]?.id;
+    return (firstId ? this.layerCaches.get(firstId)?.instances : undefined) ?? createInstanceBuffer(0);
   }
 
   /**
@@ -475,9 +498,15 @@ export class Engine {
 
     const canvasW = Math.max(1, project.canvas.width);
     const canvasH = Math.max(1, project.canvas.height);
-    const layer = project.layers[0];
+    if (project.layers.length === 0) return null;
 
-    if (!layer) return null;
+    // Prune caches for layers removed from the document.
+    const activeIds = new Set(project.layers.map((l) => l.id));
+    for (const id of this.layerCaches.keys()) {
+      if (!activeIds.has(id)) this.layerCaches.delete(id);
+    }
+
+    const visibleLayers = project.layers.filter((l) => l.visible);
 
     /* ------------------------------------------------------------- image ---- */
 
@@ -506,12 +535,26 @@ export class Engine {
 
     /* -------------------------------------------------------------- grid ---- */
 
-    const gridKey = key({ grid: layer.grid, canvasW, canvasH });
-    if (gridKey !== this.gridKey) {
-      const started = now();
-      this.cells = buildGrid(layer.grid, canvasW, canvasH);
-      timings.grid = now() - started;
-      this.gridKey = gridKey;
+    // Shared grids (e.g. `gridFrom`) are computed once per frame.
+    const sharedGrids = new Map<string, CellBuffer>();
+    let maxCellCount = 1;
+    for (const layer of visibleLayers) {
+      const cache = this.getLayerCache(layer.id);
+      const effectiveGrid = resolveLayerGrid(project.layers, layer);
+      const gridKey = key({ grid: effectiveGrid, canvasW, canvasH });
+      if (gridKey === cache.gridKey) {
+        sharedGrids.set(gridKey, cache.cells);
+      } else if (sharedGrids.has(gridKey)) {
+        cache.cells = sharedGrids.get(gridKey)!;
+        cache.gridKey = gridKey;
+      } else {
+        const started = now();
+        cache.cells = buildGrid(effectiveGrid, canvasW, canvasH);
+        timings.grid += now() - started;
+        cache.gridKey = gridKey;
+        sharedGrids.set(gridKey, cache.cells);
+      }
+      if (cache.cells.count > maxCellCount) maxCellCount = cache.cells.count;
     }
 
     if (isStale()) return null;
@@ -520,23 +563,16 @@ export class Engine {
 
     /* ------------------------------------------------------------ adjust ---- */
 
-    // The key holds every input of the stage: the pixels, the spec, and the
-    // resolution the spec runs at — which depends on the grid, hence on the
-    // stage above. `workingKey` rather than the adjusted copy: a copy has no
-    // identity of its own, and its size is already in the key.
     const spec = project.adjust;
     const neutral = isNeutralAdjust(spec);
     const fullAdjustEdge = neutral
       ? Math.max(working.width, working.height)
       : adjustResolutionEdge({
-          cellCount: Math.max(1, this.cells.count),
+          cellCount: maxCellCount,
           canvasW,
           canvasH,
           imageEdge: Math.max(working.width, working.height),
         });
-    // A preview shrinks the copy only when Adjust must run anyway: when the
-    // full-resolution result for this spec is already cached (a grid or drive
-    // drag), it costs nothing and is kept.
     const fullAdjustKey = key({ image: workingKey, adjust: spec ?? {}, edge: fullAdjustEdge });
     const fullCached = fullAdjustKey === this.adjustKey && this.adjusted !== null;
     const adjustEdge =
@@ -548,9 +584,6 @@ export class Engine {
       adjustEdge === fullAdjustEdge ? fullAdjustKey : key({ image: workingKey, adjust: spec ?? {}, edge: adjustEdge });
     if (adjustKey !== this.adjustKey || !this.adjusted) {
       const started = now();
-      // Neutral keeps sampling from the full working image: there is nothing to
-      // gain from a copy, and the full one is the reference the result is judged
-      // against.
       this.adjusted = neutral ? working : applyAdjust(this.adjustCopy(working, adjustEdge), spec);
       timings.adjust = now() - started;
       this.adjustKey = adjustKey;
@@ -559,114 +592,112 @@ export class Engine {
         if (pixels > 0) this.adjustMsPerPixel = timings.adjust / pixels;
       }
     }
-    // Read once into a local: `this.adjusted` is not narrowed across the yields.
     const adjusted = this.adjusted;
 
     if (isStale()) return null;
     await yieldToQueue();
     if (isStale()) return null;
 
-    /* ---------------------------------------------------------- sampling ---- */
+    /* ------------------------------------------------- sample / channels / bind ---- */
 
-    // The framing transform reads the crop and the framing, so both are in the key.
-    const sampleKey = key({
-      grid: this.gridKey,
-      source: project.source,
-      sampling: layer.sampling,
-      image: workingKey,
-      adjust: this.adjustKey,
-    });
-    if (sampleKey !== this.sampleKey || !this.samples) {
-      const started = now();
-      const toWorking = workingTransform(adjusted, project, image.width, image.height);
-      this.samples = sampleCells(adjusted, this.cells, toWorking, layer.sampling, this.samples ?? undefined);
-      timings.sample = now() - started;
-      this.sampleKey = sampleKey;
-    }
+    const layerFrames: LayerFrame[] = [];
+    let totalCells = 0;
 
-    if (isStale()) return null;
-    await yieldToQueue();
-    if (isStale()) return null;
+    for (const layer of visibleLayers) {
+      const cache = this.getLayerCache(layer.id);
+      const effectiveGrid = resolveLayerGrid(project.layers, layer);
 
-    const samples = this.samples;
+      const sampleKey = key({
+        grid: cache.gridKey,
+        source: project.source,
+        sampling: layer.sampling,
+        image: workingKey,
+        adjust: this.adjustKey,
+      });
+      if (sampleKey !== cache.sampleKey || !cache.samples) {
+        const started = now();
+        const toWorking = workingTransform(adjusted, project, image.width, image.height);
+        cache.samples = sampleCells(adjusted, cache.cells, toWorking, layer.sampling, cache.samples ?? undefined);
+        timings.sample += now() - started;
+        cache.sampleKey = sampleKey;
+      }
 
-    /* ---------------------------------------------------------- channels ---- */
+      if (isStale()) return null;
+      await yieldToQueue();
+      if (isStale()) return null;
 
-    // The store is lazy, so this stage costs a constructor call; the actual
-    // channel work happens in the bind stage, and is timed there.
-    const channelsKey = key({
-      sample: this.sampleKey,
-      seed: layer.grid.seed,
-      canvasW,
-      canvasH,
-    });
-    if (channelsKey !== this.channelsKey || !this.channels) {
-      this.channels = new ChannelStore(this.cells, samples, {
+      const samples = cache.samples;
+
+      const channelsKey = key({
+        sample: cache.sampleKey,
+        seed: effectiveGrid.seed,
         canvasW,
         canvasH,
-        seed: layer.grid.seed,
       });
-      this.channelsKey = channelsKey;
+      if (channelsKey !== cache.channelsKey || !cache.channels) {
+        cache.channels = new ChannelStore(cache.cells, samples, {
+          canvasW,
+          canvasH,
+          seed: effectiveGrid.seed,
+        });
+        cache.channelsKey = channelsKey;
+      }
+
+      const channels = cache.channels;
+      const glyphs = this.glyphsByLayer.get(layer.id) ?? null;
+      const imageSet = this.imageSetsByLayer.get(layer.id) ?? null;
+
+      const reads = expressionKeyInputs(layer, project.channels);
+      const bindKey = key({
+        channels: cache.channelsKey,
+        props: layer.props,
+        reads,
+        content: layer.content,
+        glyphs: glyphs ? glyphs.key : null,
+        imageSet: imageSet ? imageSet.key : null,
+        knobs: readKnobValues(project, reads),
+        order: layer.order,
+        blend: layer.innerBlend,
+      });
+      if (bindKey !== cache.bindKey) {
+        const started = now();
+        cache.instances = buildInstances(project, layer, cache.cells, samples, channels, cache.instances, {
+          startIndex: 0,
+          glyphOrder: glyphs?.order ?? null,
+          emptyTiles: glyphs?.emptyTiles ?? null,
+          imageSet,
+        });
+        timings.bind += now() - started;
+        cache.bindKey = bindKey;
+      }
+
+      totalCells += cache.cells.count;
+      layerFrames.push({
+        id: layer.id,
+        instances: cache.instances.data,
+        count: cache.instances.count,
+        opacity: layer.opacity,
+        blend: layer.blend,
+        innerBlend: layer.innerBlend,
+        cellCount: cache.cells.count,
+      });
     }
 
-    const channels = this.channels;
-
-    /* --------------------------------------------------------- instances ---- */
-
-    // Everything here is what the bind stage reads: the layer's properties and
-    // content, the knobs they may reference, and the canvas background, which is
-    // instance 0.
-    const reads = expressionKeyInputs(layer, project.channels);
-    const bindKey = key({
-      channels: this.channelsKey,
-      props: layer.props,
-      // What the properties read (§5.2 step 5): the channels and derived
-      // channels they depend on, and the bodies of those derived channels. An
-      // edit to an unrelated channel therefore does not rebuild the instances.
-      reads,
-      content: layer.content,
-      glyphs: this.glyphKey,
-      imageSet: this.imageSet ? this.imageSet.key : null,
-      // The **values of the knobs those properties read** (§6 "Knobs"), not the
-      // whole knob list: a drag on a slider nothing uses must not rebuild a
-      // frame, and the slider a recipe exposes is exactly the case that has to
-      // stay interactive.
-      knobs: readKnobValues(project, reads),
-      order: layer.order,
-      blend: layer.innerBlend,
-      opacity: layer.opacity,
-      visible: layer.visible,
-      background: project.canvas.background,
-    });
-    if (bindKey !== this.bindKey) {
-      const started = now();
-      const background = backgroundInstanceCount(project);
-      const buffer = buildInstances(project, layer, this.cells, samples, channels, this.instances, {
-        startIndex: background,
-        glyphOrder: this.glyphOrder,
-        emptyTiles: this.glyphEmptyTiles,
-        imageSet: this.imageSet,
-      });
-      if (background > 0) {
-        // The background is record 0; the cells follow it.
-        writeBackground(project, buffer.data, 0);
-        buffer.count = Math.max(background, buffer.count);
-      }
-      buffer.drawOrder[0] = 0;
-      this.instances = buffer;
-      timings.bind = now() - started;
-      this.bindKey = bindKey;
+    const backgroundCount = backgroundInstanceCount(project);
+    if (backgroundCount > 0) {
+      writeBackground(project, this.backgroundData, 0);
     }
 
     timings.total = now() - start;
 
     return {
-      instances: this.instances.data,
-      count: this.instances.count,
+      background: this.backgroundData,
+      backgroundCount,
+      layers: layerFrames,
       canvasW,
       canvasH,
       timings: { ...timings },
-      cellCount: this.cells.count,
+      cellCount: totalCells,
       preview,
     };
   }
@@ -674,20 +705,6 @@ export class Engine {
   /**
    * Summarise a link's intermediate expressions on the cells already in hand
    * (`inspectTypes.ts`, §6 "Each card shows a mini histogram").
-   *
-   * **No stage runs.** The cells, the samples and the channel store are the
-   * ones the last `update` left, so an inspection costs the evaluation of the
-   * expressions and nothing else — no re-sample, no re-grid, no adjust. That is
-   * what makes it safe to call on a hover.
-   *
-   * **One evaluation cache for the whole request.** The chain editor sends a
-   * link's prefixes in order — the source, then the source with step one, and so
-   * on — and those literally contain one another, so with a shared cache each
-   * prefix pays only for the steps nobody before it computed.
-   *
-   * Answers per expression: a `FieldSummary` over the drawn cells, or a
-   * plain-language error. The overlay frame (the heat map) is built from the
-   * expression `heatmapIndex` names, if that one succeeded.
    */
   inspect(request: InspectRequest): InspectAnswer {
     const exprs = Array.isArray(request.exprs) ? request.exprs : [];
@@ -703,13 +720,17 @@ export class Engine {
     });
 
     const project = this.project;
-    const samples = this.samples;
-    const channels = this.channels;
-    if (!project || !samples || !channels || this.cells.count === 0) {
-      return refuse(NO_IMAGE);
-    }
-    if (request.layerIndex !== this.layerIndex) {
+    if (!project) return refuse(NO_IMAGE);
+
+    const layer = project.layers[request.layerIndex];
+    if (!layer) {
       return refuse(`Layer ${request.layerIndex + 1} is not drawn yet.`);
+    }
+    const cache = this.layerCaches.get(layer.id);
+    const samples = cache?.samples;
+    const channels = cache?.channels;
+    if (!cache || !samples || !channels || cache.cells.count === 0) {
+      return refuse(NO_IMAGE);
     }
 
     const knobs: Record<string, number> = {};
@@ -717,15 +738,13 @@ export class Engine {
 
     const ctx: EvalContext = {
       channels,
-      count: this.cells.count,
+      count: cache.cells.count,
       knobs,
-      cells: this.cells,
+      cells: cache.cells,
       derived: project.channels,
       cache: createEvalCache(),
     };
 
-    // The drawn cells do not depend on which expression is inspected, so the
-    // walk is done once for the whole request.
     const drawn = drawnCellIndices(samples);
     const summaries: (FieldSummary | null)[] = [];
     const errors: (string | null)[] = [];
@@ -750,7 +769,7 @@ export class Engine {
 
     const overlay =
       heatField && heatSummary && drawn.length > 0
-        ? buildOverlay(project, this.cells, heatField, drawn, heatSummary)
+        ? buildOverlay(project, cache.cells, heatField, drawn, heatSummary)
         : null;
 
     return { result: { requestId, summaries, errors }, overlay };

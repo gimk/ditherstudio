@@ -1,17 +1,9 @@
 /**
- * The glyph atlas, as React sees it.
+ * Per-layer glyph atlases, as React sees them (§4.6, §8).
  *
- * One hook turns the first layer's `glyphs` content into the two things the
- * renderer needs (rework-plan.md §4.6, §8):
- *
- * - the SDF `atlas`, uploaded once and sampled by the shader;
- * - `order`, the atlas tile indexes sorted least ink first, so a `choice` of 0–1
- *   maps onto the set from empty to heaviest.
- *
- * Building an atlas means drawing every glyph and running one distance transform
- * per tile, so it happens only when the set itself changes: the characters, the
- * font, or the ordering mode. A colour edit or a grid edit — the common case by
- * far — re-uses the same atlas, and the same `key` tells the caller so.
+ * Builds an SDF atlas and ink ordering for each layer whose content is
+ * `'glyphs'`, keyed by layer id. Two layers with the same characters, font
+ * and ordering share one cached atlas.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -24,42 +16,23 @@ import { splitGlyphs } from '../../render/atlas/segment';
 import { useDocument, useDocumentStore } from '../store/documentStore';
 
 export interface GlyphAtlasState {
-  /** The SDF atlas, or null while it is built, after a failure, or for other content. */
   atlas: GlyphAtlas | null;
-  /** `order[rank] = tile index` into the atlas, rank 0 = least ink. */
   order: Int32Array | null;
-  /** JSON of what the atlas was built from; equal keys mean the same atlas. */
   key: string;
-  /**
-   * True when this atlas is the one the document asks for.
-   *
-   * False while a new set is being built: the previous atlas (and its `key`) are
-   * handed out unchanged so the last frame stays on screen, rather than the empty
-   * state, which would flash an empty canvas for the length of one font pass.
-   */
   ready: boolean;
 }
 
-/**
- * The one empty state, kept by identity so it never causes a re-render.
- *
- * `ready` true: there is nothing to wait for, because there is no glyph content.
- */
-const EMPTY: GlyphAtlasState = { atlas: null, order: null, key: '', ready: true };
+export interface GlyphAtlasesResult {
+  byLayer: ReadonlyMap<string, GlyphAtlasState>;
+  ready: boolean;
+}
 
 type GlyphContent = Extract<ContentSpec, { type: 'glyphs' }>;
-
-/** The first layer's content; the v1 UI has exactly one layer (§7.1). */
-function firstLayerContent(project: Project): ContentSpec | null {
-  const layer = project.layers[0];
-  return layer ? layer.content : null;
-}
 
 function isGlyphContent(content: ContentSpec | null): content is GlyphContent {
   return content !== null && content.type === 'glyphs';
 }
 
-/** Everything an atlas depends on, as one comparable string. */
 function glyphKey(content: GlyphContent): string {
   return JSON.stringify({
     chars: content.chars,
@@ -68,73 +41,94 @@ function glyphKey(content: GlyphContent): string {
   });
 }
 
-export function useGlyphAtlas(): GlyphAtlasState {
+interface BuiltAtlas {
+  atlas: GlyphAtlas | null;
+  order: Int32Array | null;
+}
+
+function selectGlyphRequests(project: Project): string {
+  const parts: string[] = [];
+  for (const layer of project.layers) {
+    if (layer.visible && isGlyphContent(layer.content)) {
+      parts.push(`${layer.id}\0${glyphKey(layer.content)}`);
+    }
+  }
+  return parts.join('\n');
+}
+
+export function useGlyphAtlases(): GlyphAtlasesResult {
   const store = useDocumentStore();
-  const content = useDocument(store, firstLayerContent);
-  const glyphs = isGlyphContent(content) ? content : null;
+  const signature = useDocument(store, selectGlyphRequests);
 
-  const key = glyphs ? glyphKey(glyphs) : '';
+  const requests = useMemo(() => {
+    const map = new Map<string, { key: string; content: GlyphContent }>();
+    const project = store.getState();
+    for (const layer of project.layers) {
+      if (layer.visible && isGlyphContent(layer.content)) {
+        map.set(layer.id, { key: glyphKey(layer.content), content: layer.content });
+      }
+    }
+    return map;
+  }, [signature, store]);
 
-  // The effect below reads the content, but is keyed by `key` alone: a rebuilt
-  // content object with the same characters must not throw the atlas away.
-  const glyphsRef = useRef<GlyphContent | null>(glyphs);
-  glyphsRef.current = glyphs;
-
-  const [state, setState] = useState<GlyphAtlasState>(EMPTY);
+  const cacheRef = useRef<Map<string, BuiltAtlas>>(new Map());
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const prevByLayerRef = useRef<Map<string, GlyphAtlasState>>(new Map());
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    const source = glyphsRef.current;
-    if (key === '' || !source) {
-      setState(EMPTY);
-      return;
-    }
-
     let cancelled = false;
+    for (const { key, content } of requests.values()) {
+      if (cacheRef.current.has(key) || inFlightRef.current.has(key)) continue;
+      inFlightRef.current.add(key);
 
-    const build = async (): Promise<GlyphAtlasState> => {
-      try {
-        // The atlas is drawn synchronously: a font still loading would bake the
-        // fallback shapes in, so wait for it first.
-        await ensureFont(source.font);
-        const set = splitGlyphs(source.chars);
-        const atlas = buildGlyphAtlas({ glyphs: set, font: source.font });
-        const coverage = atlas.glyphs.map((glyph) => glyph.coverage);
-        const { order } = orderGlyphs(set, coverage, source.order);
-        return { atlas, order: Int32Array.from(order), key, ready: true };
-      } catch (cause) {
-        // Never throw from a hook a viewport depends on: no glyphs beats a blank
-        // screen, and the console says why.
-        console.error('[useGlyphAtlas] could not build the glyph atlas', cause);
-        // `ready` because the build is over: waiting would hold the frame for
-        // ever, and a layer with no tiles draws nothing, which is the truth.
-        return { atlas: null, order: null, key, ready: true };
-      }
-    };
+      const run = async (): Promise<void> => {
+        try {
+          await ensureFont(content.font);
+          const set = splitGlyphs(content.chars);
+          const atlas = buildGlyphAtlas({ glyphs: set, font: content.font });
+          const coverage = atlas.glyphs.map((glyph) => glyph.coverage);
+          const { order } = orderGlyphs(set, coverage, content.order);
+          cacheRef.current.set(key, { atlas, order: Int32Array.from(order) });
+        } catch (cause) {
+          console.error('[useGlyphAtlases] could not build the glyph atlas', cause);
+          cacheRef.current.set(key, { atlas: null, order: null });
+        } finally {
+          inFlightRef.current.delete(key);
+          if (!cancelled) setVersion((v) => v + 1);
+        }
+      };
 
-    void build().then((next) => {
-      if (!cancelled) setState(next);
-    });
+      void run();
+    }
 
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [requests]);
 
-  /**
-   * A stable object per atlas, so a consumer's `useEffect` on it runs once.
-   *
-   * Two cases while `key` and the built atlas disagree:
-   *
-   * - Nothing built yet (first glyph content of the session): the empty state,
-   *   not ready. The renderer has no glyphs to draw, and `useEngine` holds the
-   *   project back so the last frame stays.
-   * - A previous atlas: the previous atlas, not ready. It is coherent — its
-   *   `order` indexes its own tiles — so the picture on screen stays valid until
-   *   the new one lands, which is what "no flash of empty canvas" needs.
-   */
-  return useMemo<GlyphAtlasState>(() => {
-    if (key === '') return EMPTY;
-    if (state.key === key) return state;
-    return { atlas: state.atlas, order: state.order, key: state.key, ready: false };
-  }, [state, key]);
+  return useMemo<GlyphAtlasesResult>(() => {
+    const byLayer = new Map<string, GlyphAtlasState>();
+    let allReady = true;
+
+    for (const [layerId, { key }] of requests) {
+      const built = cacheRef.current.get(key);
+      if (built) {
+        const state: GlyphAtlasState = { atlas: built.atlas, order: built.order, key, ready: true };
+        byLayer.set(layerId, state);
+      } else {
+        allReady = false;
+        const prev = prevByLayerRef.current.get(layerId);
+        byLayer.set(
+          layerId,
+          prev
+            ? { atlas: prev.atlas, order: prev.order, key: prev.key, ready: false }
+            : { atlas: null, order: null, key: '', ready: false },
+        );
+      }
+    }
+
+    prevByLayerRef.current = byLayer;
+    return { byLayer, ready: allReady };
+  }, [requests, version]);
 }

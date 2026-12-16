@@ -52,14 +52,32 @@ export interface SvgGlyphAtlas {
   range: number;
 }
 
+export interface SvgLayerOptions {
+  id: string;
+  name?: string;
+  instances: InstanceBuffer;
+  opacity: number;
+  blend: BlendMode;
+  innerBlend: BlendMode;
+  glyphAtlas?: SvgGlyphAtlas | null;
+  fontFamily?: string;
+  fontFaceCss?: string;
+  images?: ReadonlyMap<number, SvgImage>;
+}
+
 export interface SvgOptions {
   /** Document size, output units. */
   width: number;
   height: number;
-  instances: InstanceBuffer;
   /** 0 or 1: how many leading records are the canvas background. */
   backgroundCount: number;
-  innerBlend: BlendMode;
+  /** Separate background buffer (used when `layers` is provided). */
+  background?: InstanceBuffer;
+  /** Multi-layer export: one `<g>` per visible layer, bottom to top. */
+  layers?: readonly SvgLayerOptions[];
+  /** Single-layer convenience fields (legacy callers / unit tests). */
+  instances?: InstanceBuffer;
+  innerBlend?: BlendMode;
   glyphAtlas?: SvgGlyphAtlas | null;
   /** CSS family name of the glyph font. */
   fontFamily?: string;
@@ -120,10 +138,18 @@ export function svgFontFamily(family: string | undefined): string {
   return GENERIC_FAMILIES.has(name.toLowerCase()) ? name : `'${name}', monospace`;
 }
 
-const BLEND_CSS: Partial<Record<BlendMode, string>> = {
+const INNER_BLEND_CSS: Partial<Record<BlendMode, string>> = {
   multiply: 'multiply',
   screen: 'screen',
   add: 'plus-lighter',
+};
+
+const LAYER_BLEND_CSS: Partial<Record<BlendMode, string>> = {
+  multiply: 'multiply',
+  screen: 'screen',
+  overlay: 'overlay',
+  add: 'plus-lighter',
+  difference: 'difference',
 };
 
 function points(list: readonly (readonly [number, number])[]): string {
@@ -163,18 +189,20 @@ export function usedImageIndexes(instances: InstanceBuffer): number[] {
   return [...used].sort((a, b) => a - b);
 }
 
-/** Writes the document as one SVG string. Deterministic for the same input. */
-export function writeSvg(options: SvgOptions): string {
-  const { width, height, instances, backgroundCount, innerBlend, glyphAtlas = null, images } = options;
+function renderLayerElements(
+  layer: SvgLayerOptions,
+  startIndex: number,
+  imagePrefix: string,
+  defs: string[],
+): { body: string[]; tintSkipped: boolean } {
+  const { instances, glyphAtlas = null, images } = layer;
   const count = clampInstanceCount(instances);
   const data = instances.data;
-  const background = Math.min(backgroundCount >= 1 ? 1 : 0, count);
-
   const body: string[] = [];
   const usedImages = new Set<number>();
   let tintSkipped = false;
 
-  for (let i = background; i < count; i++) {
+  for (let i = startIndex; i < count; i++) {
     const o = i * INSTANCE_STRIDE;
     const x = data[o + F.x];
     const y = data[o + F.y];
@@ -205,7 +233,6 @@ export function writeSvg(options: SvgOptions): string {
       case SHAPE_GLYPH: {
         const tile = glyphAtlas?.glyphs[Math.round(data[o + F.setIndex])];
         if (!glyphAtlas || !tile || tile.char.trim() === '' || !isXmlChar(tile.char)) break;
-        // The glyph's longest ink side fills the cell's long side (shader vertex stage).
         const ink = Math.max(glyphAtlas.tilePx - 2 * glyphAtlas.range, 1);
         const size = (glyphAtlas.fontSizePx * Math.max(sx, sy)) / ink;
         body.push(`<text transform="${transform}" font-size="${n(size)}" ${paint}>${escapeXml(tile.char)}</text>`);
@@ -223,7 +250,7 @@ export function writeSvg(options: SvgOptions): string {
         body.push(
           `<g transform="${transform}"${opacity ? ` opacity="${opacity}"` : ''}>` +
             `<svg x="${n(-hx)}" y="${n(-hy)}" width="${n(sx)}" height="${n(sy)}" viewBox="${n(-a / 2)} -0.5 ${n(a)} 1" preserveAspectRatio="xMidYMid ${mode}">` +
-            `<use xlink:href="#im${index}"/></svg></g>`,
+            `<use xlink:href="#${imagePrefix}${index}"/></svg></g>`,
         );
         break;
       }
@@ -279,26 +306,76 @@ export function writeSvg(options: SvgOptions): string {
         break;
       }
       default: {
-        // Square, and any id the shader does not know (it draws a square too).
         const crisp = rot === 0 && strokeW <= 0 ? ' shape-rendering="crispEdges"' : '';
         body.push(`<rect transform="${transform}" x="${n(-hx)}" y="${n(-hy)}" width="${n(sx)}" height="${n(sy)}"${crisp} ${paint}/>`);
       }
     }
   }
 
-  const css: string[] = [];
-  if (options.fontFaceCss) css.push(options.fontFaceCss);
-  const blend = BLEND_CSS[innerBlend];
-  if (blend) css.push(`#cells>*{mix-blend-mode:${blend}}`);
-
-  const defs: string[] = [];
-  if (css.length > 0) defs.push(`<style>${css.join('\n')}</style>`);
   for (const index of [...usedImages].sort((p, q) => p - q)) {
     const image = images?.get(index);
     if (!image) continue;
     const a = image.aspect > 0 ? image.aspect : 1;
-    defs.push(`<image id="im${index}" x="${n(-a / 2)}" y="-0.5" width="${n(a)}" height="1" preserveAspectRatio="none" xlink:href="${escapeXml(image.href)}"/>`);
+    defs.push(`<image id="${imagePrefix}${index}" x="${n(-a / 2)}" y="-0.5" width="${n(a)}" height="1" preserveAspectRatio="none" xlink:href="${escapeXml(image.href)}"/>`);
   }
+
+  return { body, tintSkipped };
+}
+
+/** Writes the document as one SVG string. Deterministic for the same input. */
+export function writeSvg(options: SvgOptions): string {
+  const { width, height, backgroundCount } = options;
+  const multi = options.layers !== undefined;
+  const layerList: readonly SvgLayerOptions[] = multi
+    ? options.layers!
+    : [
+        {
+          id: 'cells',
+          instances: options.instances ?? { count: 0, data: new Float32Array(0), drawOrder: new Uint32Array(0) },
+          opacity: 1,
+          blend: 'normal',
+          innerBlend: options.innerBlend ?? 'normal',
+          glyphAtlas: options.glyphAtlas,
+          fontFamily: options.fontFamily,
+          fontFaceCss: options.fontFaceCss,
+          images: options.images,
+        },
+      ];
+
+  const cssSet = new Set<string>();
+  const css: string[] = [];
+  const imageDefs: string[] = [];
+  const groups: string[] = [];
+  let tintSkipped = false;
+
+  for (let idx = 0; idx < layerList.length; idx += 1) {
+    const layer = layerList[idx];
+    const groupId = multi ? `layer-${idx}` : 'cells';
+    const imagePrefix = multi ? `im${idx}_` : 'im';
+    const startIndex = multi ? 0 : Math.min(backgroundCount >= 1 ? 1 : 0, clampInstanceCount(layer.instances));
+    const rendered = renderLayerElements(layer, startIndex, imagePrefix, imageDefs);
+    if (rendered.tintSkipped) tintSkipped = true;
+
+    if (layer.fontFaceCss && !cssSet.has(layer.fontFaceCss)) {
+      cssSet.add(layer.fontFaceCss);
+      css.push(layer.fontFaceCss);
+    }
+    const inner = INNER_BLEND_CSS[layer.innerBlend];
+    if (inner) css.push(`#${groupId}>*{mix-blend-mode:${inner}}`);
+
+    const attrs: string[] = [`id="${groupId}"`];
+    if (layer.opacity < 1) attrs.push(`opacity="${n(clamp(layer.opacity, 0, 1))}"`);
+    const layerBlend = LAYER_BLEND_CSS[layer.blend];
+    if (layerBlend) attrs.push(`style="mix-blend-mode:${layerBlend}"`);
+    if (layer.glyphAtlas) {
+      attrs.push(`font-family="${escapeXml(svgFontFamily(layer.fontFamily))}" text-anchor="middle" dominant-baseline="central"`);
+    }
+    groups.push(`<g ${attrs.join(' ')}>`, ...rendered.body, '</g>');
+  }
+
+  const defs: string[] = [];
+  if (css.length > 0) defs.push(`<style>${css.join('\n')}</style>`);
+  defs.push(...imageDefs);
 
   const out: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -306,13 +383,17 @@ export function writeSvg(options: SvgOptions): string {
   ];
   if (defs.length > 0) out.push(`<defs>${defs.join('\n')}</defs>`);
   if (tintSkipped) out.push('<!-- tint not exported -->');
-  if (background === 1) {
-    const alpha = data[F.a];
+
+  const bgSource = multi ? options.background : options.instances;
+  const hasBg = backgroundCount >= 1 && bgSource && clampInstanceCount(bgSource) >= 1;
+  if (hasBg) {
+    const bgData = bgSource.data;
+    const alpha = bgData[F.a];
     out.push(
-      `<rect width="${n(width)}" height="${n(height)}" fill="${hex(data[F.r], data[F.g], data[F.b])}"${alpha < 1 ? ` fill-opacity="${n(alpha)}"` : ''}/>`,
+      `<rect width="${n(width)}" height="${n(height)}" fill="${hex(bgData[F.r], bgData[F.g], bgData[F.b])}"${alpha < 1 ? ` fill-opacity="${n(alpha)}"` : ''}/>`,
     );
   }
-  const textAttrs = glyphAtlas ? ` font-family="${escapeXml(svgFontFamily(options.fontFamily))}" text-anchor="middle" dominant-baseline="central"` : '';
-  out.push(`<g id="cells"${textAttrs}>`, ...body, '</g>', '</svg>', '');
+
+  out.push(...groups, '</svg>', '');
   return out.join('\n');
 }

@@ -373,3 +373,49 @@ describe('normalizeProps', () => {
     expect(props.rotation).toEqual({ kind: 'link', expr });
   });
 });
+
+describe('gridFrom normalization', () => {
+  it('keeps gridFrom when valid and drops missing or self targets', () => {
+    const valid = normalizeProject({
+      layers: [
+        { id: 'a', name: 'A' },
+        { id: 'b', name: 'B', gridFrom: 'a' },
+      ],
+    });
+    expect(valid.layers[1].gridFrom).toBe('a');
+
+    const missing = normalizeProject({
+      layers: [{ id: 'a', gridFrom: 'nope' }],
+    });
+    expect(missing.layers[0].gridFrom).toBeUndefined();
+
+    const self = normalizeProject({
+      layers: [{ id: 'a', gridFrom: 'a' }],
+    });
+    expect(self.layers[0].gridFrom).toBeUndefined();
+  });
+
+  it('follows a chain to its root and breaks cycles on the layer that closes them', () => {
+    const chain = normalizeProject({
+      layers: [
+        { id: 'a', gridFrom: 'b' },
+        { id: 'b', gridFrom: 'c' },
+        { id: 'c' },
+      ],
+    });
+    expect(chain.layers[0].gridFrom).toBe('c');
+    expect(chain.layers[1].gridFrom).toBe('c');
+    expect(chain.layers[2].gridFrom).toBeUndefined();
+
+    const cycle = normalizeProject({
+      layers: [
+        { id: 'a', gridFrom: 'b' },
+        { id: 'b', gridFrom: 'c' },
+        { id: 'c', gridFrom: 'b' },
+      ],
+    });
+    expect(cycle.layers[2].gridFrom).toBeUndefined();
+    expect(cycle.layers[0].gridFrom).toBe('c');
+    expect(cycle.layers[1].gridFrom).toBe('c');
+  });
+});
