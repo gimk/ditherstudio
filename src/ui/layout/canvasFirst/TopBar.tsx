@@ -7,10 +7,20 @@
  */
 
 import React from 'react';
-import { Columns2, PanelRight, SquareSplitHorizontal } from 'lucide-react';
+import { Columns2, Download, PanelRight, SquareSplitHorizontal } from 'lucide-react';
 
 import { toggleSplitView, useWorkspaceLayout } from '../workspace/Workspace';
-import { SURROUND_COLORS, closeSheet, openSheet, setCompare, setSurround, useShell, type Surround } from './uiState';
+import { ExportPopover } from './ExportPopover';
+import {
+  SURROUND_COLORS,
+  closeSheet,
+  openSheet,
+  setCompare,
+  setSurround,
+  toggleExport,
+  useShell,
+  type Surround,
+} from './uiState';
 
 const SURROUNDS: readonly Surround[] = ['black', 'grey', 'paper'];
 
@@ -23,6 +33,7 @@ const SURROUND_LABELS: Record<Surround, string> = {
 export const TopBar: React.FC = () => {
   const compare = useShell((state) => state.compare);
   const surround = useShell((state) => state.surround);
+  const exportOpen = useShell((state) => state.exportOpen);
   const sheetOpen = useShell((state) => state.sheetOpen);
   const sheetTab = useShell((state) => state.sheetTab);
   const [layout] = useWorkspaceLayout();
@@ -71,6 +82,20 @@ export const TopBar: React.FC = () => {
           ))}
         </div>
         <span className="cf-sep" aria-hidden="true" />
+        <div className="cf-export">
+          <button
+            type="button"
+            className="cf-text-btn"
+            aria-pressed={exportOpen}
+            aria-expanded={exportOpen}
+            title="Export (E)"
+            onClick={toggleExport}
+          >
+            <Download size={14} />
+            Export
+          </button>
+          {exportOpen && <ExportPopover />}
+        </div>
         <button
           type="button"
           className="cf-text-btn"

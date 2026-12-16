@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **in progress — Phases 0–5b done, Phase 6 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **in progress — Phases 0–6 done, Phase 7 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -828,7 +828,8 @@ renderer regressions.
 | 4 — Image-set content, color matching | done | `2bc0fca` |
 | 5 — More grid presets, overlap, draw order | done | `6040f39` |
 | 5b — UI pass: canvas-first shell, Darkroom look | done | (this commit) |
-| 6, 7 | not started | |
+| 6 — Export | done | (this commit) |
+| 7 | not started | |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
 Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
@@ -961,7 +962,7 @@ canvas-first shell that replaced it.
   used. The cells have no sub-cell samples yet.
 - Thumbnails are kept in memory only. A page reload decodes the set again.
 - The inspector shows no thumbnail preview of the set yet.
-- Export of image sets with the project (`.zip`) is not done (Phase 6).
+- Export of image sets with the project (`.zip`) is done (Phase 6).
 
 
 Phases are named by the **building blocks** they add. Every block works with all the others:
@@ -1023,6 +1024,7 @@ a new content type works on every grid, with every link. The looks named under
 
 ### Phase 6 — Export
 - PNG tiled export, SVG export, project file / bundle, share links.
+- **Status:** done. See §12.1. Export popover (`ExportPopover.tsx`, shortcut `E`) under the top bar: tiled offscreen PNG up to 16000 px (`exportPng.ts` with streaming deflate), CPU SVG (`exportSvg.ts`), `.json`/`.zip` project save and open (`projectFile.ts`, store-only `unzip.ts`), and share links (`exportActions.ts`) with on-start load and URL cleanup. Known limits in SVG: strokes are centred on the outline rather than inset; glyphs are `<text>` centred on the em box rather than converted to paths; image tint is not exported (`<!-- tint not exported -->`); `overlay` and `difference` inner blends fall back to `normal` as in the WebGL renderer. Non-stored zips are rejected with an error.
 
 ### Phase 7 — Multiple layers
 - Layer list UI, per-layer grid, layer blend modes, grid sharing.

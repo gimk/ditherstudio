@@ -18,6 +18,8 @@ export type Surround = 'black' | 'grey' | 'paper';
 export interface ShellState {
   /** The open popover above the dock, or null. */
   popover: PopoverId | null;
+  /** The Export popover under the top bar. */
+  exportOpen: boolean;
   /** The side sheet with every setting. Opening it closes the popover. */
   sheetOpen: boolean;
   sheetTab: SheetTab;
@@ -39,6 +41,7 @@ export const SURROUND_COLORS: Record<Surround, string> = {
 
 export const DEFAULT_SHELL_STATE: ShellState = {
   popover: null,
+  exportOpen: false,
   sheetOpen: false,
   sheetTab: 'grid',
   compare: false,
@@ -120,7 +123,16 @@ export function useShell<T>(select: (s: ShellState) => T): T {
 
 /** Open a popover; the same id again closes it. Closes nothing else. */
 export function togglePopover(id: PopoverId): void {
-  set({ popover: state.popover === id ? null : id });
+  set({ popover: state.popover === id ? null : id, exportOpen: false });
+}
+
+/** Open or close the Export popover. It closes the dock popover: one floating tool at a time. */
+export function toggleExport(): void {
+  set({ exportOpen: !state.exportOpen, popover: null });
+}
+
+export function closeExport(): void {
+  set({ exportOpen: false });
 }
 
 export function closePopover(): void {

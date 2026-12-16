@@ -134,8 +134,10 @@ export async function restoreSourceInfo(app: AppStore, assetId: string): Promise
   app.ui.update((state) => ({ ...state, sourceStatus: 'loading' }));
   try {
     const bitmap = await loadImage(assetId);
+    if (app.document.getState().source.assetId !== assetId) return;
     // The import name is in the asset record, so the inspector can show it again.
     const info = await getAssetInfo(assetId);
+    if (app.document.getState().source.assetId !== assetId) return;
     app.ui.update((state) => ({
       ...state,
       source: {
@@ -147,6 +149,7 @@ export async function restoreSourceInfo(app: AppStore, assetId: string): Promise
       message: null,
     }));
   } catch {
+    if (app.document.getState().source.assetId !== assetId) return;
     app.ui.update((state) => ({
       ...state,
       source: null,

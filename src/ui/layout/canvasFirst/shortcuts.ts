@@ -1,15 +1,24 @@
 /**
  * Keyboard shortcuts of the canvas-first shell.
  *
- * S, G, C, D, L open a popover (the same key again closes it). B toggles the
- * before/after compare. Escape closes the popover if one is open, else the sheet.
+ * S, G, C, D, L open a popover (the same key again closes it). E opens the Export
+ * popover. B toggles the before/after compare. Escape closes the popover if one is open, else the sheet.
  * Keys are ignored while a text field, a select or an editable area has focus,
  * and when Ctrl, Meta or Alt is held (those belong to undo, paste and the browser).
  */
 
 import { useEffect } from 'react';
 
-import { closePopover, closeSheet, getShellState, setCompare, togglePopover, type PopoverId } from './uiState';
+import {
+  closeExport,
+  closePopover,
+  closeSheet,
+  getShellState,
+  setCompare,
+  toggleExport,
+  togglePopover,
+  type PopoverId,
+} from './uiState';
 
 const POPOVER_KEYS: Record<string, PopoverId> = {
   s: 'source',
@@ -37,7 +46,8 @@ export function useShellShortcuts(): void {
 
       if (event.key === 'Escape') {
         const state = getShellState();
-        if (state.popover !== null) closePopover();
+        if (state.exportOpen) closeExport();
+        else if (state.popover !== null) closePopover();
         else if (state.sheetOpen) closeSheet();
         return;
       }
@@ -49,6 +59,7 @@ export function useShellShortcuts(): void {
         return;
       }
       if (key === 'b') setCompare(!getShellState().compare);
+      if (key === 'e') toggleExport();
     };
 
     window.addEventListener('keydown', onKeyDown);

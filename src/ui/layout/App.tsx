@@ -16,6 +16,7 @@
 
 import React, { useEffect, useRef } from 'react';
 
+import { loadSharedLook } from '../../io/exportActions';
 import { DocumentStoreProvider } from '../store/documentStore';
 import {
   AppStoreProvider,
@@ -66,6 +67,13 @@ const Workbench: React.FC = () => {
   useEffect(() => {
     void restoreSourceInfo(app, assetId);
   }, [app, assetId]);
+
+  // A share link in the address: load its document once, then drop the parameter.
+  useEffect(() => {
+    void loadSharedLook(app).catch(() => {
+      app.ui.update((state) => ({ ...state, message: 'This share link could not be read.' }));
+    });
+  }, [app]);
 
   // Paste an image anywhere outside a text field.
   useEffect(() => {

@@ -7,7 +7,7 @@
  * viewport. Nothing here holds a copy of the document.
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Upload } from 'lucide-react';
 
 import type { GlyphInput, ImageSetInput } from '../../engine/messages';
@@ -15,6 +15,7 @@ import type { FrameTimings } from '../../engine/pipeline';
 import type { Color } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
 import { backgroundInstanceCount } from '../../core/instances/build';
+import { publishExportSource } from '../../render/exportSource';
 import { useAppStore, useUiState } from '../store/appStore';
 import { IMAGE_ACCEPT_ATTRIBUTE, croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
@@ -124,6 +125,25 @@ export const ViewportArea: React.FC = () => {
   // The first layer's inner blend (§4.8), and whether instance 0 is the background.
   const innerBlend = useDocumentSlice((project) => project.layers[0]?.innerBlend ?? 'normal');
   const backgroundCount = useDocumentSlice((project) => backgroundInstanceCount(project));
+
+  const layerContent = useDocumentSlice((project) => project.layers[0]?.content);
+
+  // The exporters (PNG, SVG) read the newest frame and what it is drawn with.
+  useEffect(() => {
+    publishExportSource({
+      instances: engine.instances,
+      backgroundCount,
+      innerBlend,
+      canvasWidth,
+      canvasHeight,
+      glyphAtlas: glyphs.atlas,
+      imageSet: imageData,
+      font: layerContent?.type === 'glyphs' ? layerContent.font : null,
+      setId: layerContent?.type === 'images' ? layerContent.setId : '',
+      imageAspect: imageData?.aspect ?? null,
+      imageFailed: imageData?.failed ?? 0,
+    });
+  }, [engine.instances, backgroundCount, innerBlend, canvasWidth, canvasHeight, glyphs.atlas, imageData, layerContent]);
 
   const source = useUiState((state) => state.source);
   const cropEditing = useUiState((state) => state.cropEditing);
