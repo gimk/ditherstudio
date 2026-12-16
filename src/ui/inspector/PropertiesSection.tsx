@@ -10,7 +10,7 @@
  * formula editor (Level 2 & 3). Only one link editor is open at a time.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Link2,
   PanelRight,
@@ -296,17 +296,18 @@ const PropertyRow: React.FC<{
   label: string;
   hint: string;
   /** The row is pointed at or focused: the list's help line shows its hint. */
-  onActivate: () => void;
   /** The value the row shows when nothing sets the property. */
   fallback: number | Color;
   /** In the popover: the link editor opens in the side panel. */
   compact: boolean;
-}> = ({ def, names, label, hint, fallback, compact, onActivate }) => {
+}> = ({ def, names, label, hint, fallback, compact }) => {
   const layer = useLayer();
   const updateProject = useUpdateProject();
   const gesture = useGestureEnd();
   const { openKey, setOpenKey } = useOpenEditor();
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The "Link to" dropdown hangs from the row, so it opens under the whole row.
+  const rowMainRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const editorKey = `prop:${def.prop}`;
@@ -501,7 +502,9 @@ const PropertyRow: React.FC<{
 
   const labelNode = (
     <>
-      <span className="drive-label-text">{label}</span>
+      <span className="drive-label-text" title={hint}>
+        {label}
+      </span>
       {state === 'changed' && (
         <button
           type="button"
@@ -520,10 +523,8 @@ const PropertyRow: React.FC<{
     <div
       className={`rework-prop drive-row is-${state}${expanded ? ' is-open' : ''}`}
       data-hint={hint}
-      onPointerEnter={onActivate}
-      onFocus={onActivate}
     >
-      <div className="control-row rework-row drive-row-main" {...gesture}>
+      <div ref={rowMainRef} className="control-row rework-row drive-row-main" {...gesture}>
         <span className="control-label drive-label">{labelNode}</span>
         {valueArea}
         <span className="drive-state">
@@ -539,6 +540,7 @@ const PropertyRow: React.FC<{
       {pickerOpen && (
         <SourcePicker
           title={expr ? `Change what ${lower} follows` : `Link ${lower} to`}
+          anchor={rowMainRef.current}
           colorAllowed={def.kind === 'color'}
           derived={names.derived}
           knobs={names.knobs}
@@ -617,14 +619,6 @@ export const PropertyRows: React.FC<{
     return def && isShown(def, content) ? [def] : [];
   });
 
-  // One help line under the list, not one per row: it never changes the height of
-  // the rows above it, so nothing moves under the pointer while clicking.
-  const [active, setActive] = useState<PropertyId | null>(null);
-  const activeDef = rows.find((def) => def.prop === active) ?? null;
-  const help = activeDef
-    ? `${labelFor(activeDef, content)}: ${content.type === 'images' && activeDef.imageHint ? activeDef.imageHint : activeDef.hint}`
-    : 'Point at a row to see what it does.';
-
   return (
     <>
       {rows.map((def) => (
@@ -636,14 +630,8 @@ export const PropertyRows: React.FC<{
           hint={content.type === 'images' && def.imageHint ? def.imageHint : def.hint}
           fallback={fallbackOf(def, content)}
           compact={compact}
-          onActivate={() => setActive(def.prop)}
         />
       ))}
-      {!compact && rows.length > 0 && (
-        <p className={`drive-help${activeDef ? '' : ' is-idle'}`} aria-live="polite">
-          {help}
-        </p>
-      )}
     </>
   );
 };

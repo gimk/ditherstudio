@@ -244,20 +244,6 @@
   line-height: var(--leading-tight);
 }
 
-/* The list's help line: what the row under the pointer does. Two lines high
-   whatever the text, so the sections below it never jump. */
-.drive-help {
-  min-height: calc(var(--leading-tight) * 2);
-  margin: 0;
-  color: var(--color-text-2);
-  font-size: var(--text-sm);
-  line-height: var(--leading-tight);
-}
-
-.drive-help.is-idle {
-  color: var(--color-text-3);
-}
-
 .drive-row-error {
   color: var(--color-danger);
 }
@@ -324,17 +310,27 @@
   background-color: var(--color-danger);
 }
 
+/* Unlink: a quiet text action at the bottom, out of the way of the main flow. */
+.rl-editor-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-1);
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
 .rl-unlink-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   height: var(--size-control-sm);
-  padding: 0 var(--space-2);
-  border-color: transparent;
-  background-color: transparent;
-  color: var(--color-text-2);
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-3);
   font-size: var(--text-sm);
 }
 
 .rl-unlink-btn:hover {
-  border-color: var(--color-line);
   color: var(--color-text);
 }
 
@@ -561,12 +557,11 @@
 .rl-hist {
   display: block;
   width: 100%;
-  height: var(--space-6);
-  border-top: var(--size-hairline) solid var(--color-line);
+  height: var(--space-8);
   background-color: var(--color-surface-sunken);
 }
 
-.rl-hist.is-dim {
+.rl-hist-wrap.is-dim {
   opacity: 0.4;
 }
 
@@ -577,6 +572,11 @@
 
 .rl-hist-bars {
   fill: var(--color-data);
+}
+
+/* A spike cut at the top: drawn lighter, so it does not read as a real height. */
+.rl-hist-bars.is-clipped {
+  fill: var(--color-line-focus);
 }
 
 /* ---- Parameters inside a card ------------------------------------------ */
@@ -631,46 +631,30 @@
   opacity: 1;
 }
 
-/* The output card: two labelled fields, units inside. */
-.rl-out-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-}
-
-.rl-out-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.rl-out-label {
-  flex-shrink: 0;
-  color: var(--color-text-2);
-  font-size: var(--text-sm);
-}
-
-.rl-out-field .rl-param.is-bare .number-field,
-.rl-out-field .rl-param.is-bare .number-input {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-}
-
 .rl-hist-wrap {
   display: flex;
   flex-direction: column;
+  border-top: var(--size-hairline) solid var(--color-line);
 }
 
+/* Under the chart: the low end, what the chart counts, the high end. */
 .rl-hist-axis {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: var(--space-2);
   padding: var(--space-half) var(--space-2) var(--space-1);
   background-color: var(--color-surface-sunken);
-  color: var(--color-text-3);
+  color: var(--color-text-2);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+.rl-hist-axis > :last-child {
+  text-align: right;
+}
+
+.rl-hist-caption {
+  color: var(--color-text-3);
 }
 
 /* Step on/off: the same switch as everywhere, small. */
@@ -770,21 +754,31 @@
 }
 
 .rl-wide-btn,
-.rl-add-step,
 .rl-knob-delete {
   width: 100%;
 }
 
-.rl-add-step {
-  margin-top: var(--space-2);
-  border-style: dashed;
-  border-color: var(--color-line-strong);
-  background-color: transparent;
-  color: var(--color-text-2);
+/* Steps are optional: a normal small button sized to its text (not a full-width
+   box), with a hint of what a step can do next to it. */
+.rl-add-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
-.rl-add-step:hover {
-  border-style: solid;
+.rl-add-step {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  width: auto;
+  padding: 0 var(--space-2);
+}
+
+.rl-add-step[aria-expanded='true'] {
+  border-color: var(--color-line-focus);
+  background-color: var(--color-selected);
   color: var(--color-text);
 }
 
@@ -844,7 +838,6 @@
   font-size: var(--text-sm);
 }
 
-.rl-hint,
 .rl-custom {
   color: var(--color-text-3);
   font-size: var(--text-sm);
@@ -1217,4 +1210,122 @@
 
 .rl-picker-group + .rl-picker-group {
   margin-top: var(--space-2);
+}
+
+/* The floating layer every picker opens in (widgets/Dropdown.tsx). It sits on
+   top of everything, so opening a picker never moves the cards around it. */
+.ui-dropdown {
+  position: fixed;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  animation: ui-dropdown-in 120ms ease-out;
+}
+
+.ui-dropdown > .rl-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.ui-dropdown .rl-picker-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 360px;
+}
+
+@keyframes ui-dropdown-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ==========================================================================
+   Link flow: numbered stages and the result
+   ========================================================================== */
+
+/* "1 Read from the image", "2 Adjust · optional", "3 Result". */
+.rl-stage {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.rl-column.is-top > .rl-stage:first-child {
+  padding-top: 0;
+}
+
+.rl-stage-n {
+  color: var(--color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-stage-note {
+  color: var(--color-text-3);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* The result is not a step: a tinted panel with an accent edge, no chart. */
+.rl-card.rl-output {
+  border-color: transparent;
+  border-left: var(--size-indicator) solid var(--color-accent);
+  background-color: var(--color-accent-soft);
+}
+
+.rl-card.rl-output:hover,
+.rl-card.rl-output:focus-within {
+  border-color: transparent;
+  border-left-color: var(--color-accent);
+}
+
+.rl-output .rl-card-icon,
+.rl-output .rl-card-title {
+  color: var(--color-accent);
+}
+
+/* "Min, for dark cells  0.2×": Min or Max, which cells get it, then the value. */
+.rl-map {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.rl-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rl-map-from {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--leading-tight);
+}
+
+.rl-map-name {
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+.rl-map-who {
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-map-row .rl-param.is-bare .number-field,
+.rl-map-row .rl-param.is-bare .number-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }

@@ -25,6 +25,8 @@ export interface CardFrameProps {
   histogramKey?: string;
   /** Labels under the two ends of the histogram. */
   axis?: [string, string];
+  /** What the histogram counts, between the two end labels. */
+  caption?: string;
   /** Present on step cards only. */
   tools?: {
     onToggle: () => void;
@@ -51,6 +53,7 @@ export const CardFrame: React.FC<CardFrameProps> = ({
   histogram = true,
   histogramKey,
   axis,
+  caption,
   tools,
   headerExtra,
   onKeyDown,
@@ -129,7 +132,7 @@ export const CardFrame: React.FC<CardFrameProps> = ({
       </div>
       {children && <div className="rl-card-body">{children}</div>}
       {histogram && (
-        <MiniHistogram summary={editor.histogram(histogramKey ?? cardKey)} dim={disabled} axis={axis} />
+        <MiniHistogram summary={editor.histogram(histogramKey ?? cardKey)} dim={disabled} axis={axis} caption={caption} />
       )}
       {error && (
         <p className="rl-card-error" role="alert">

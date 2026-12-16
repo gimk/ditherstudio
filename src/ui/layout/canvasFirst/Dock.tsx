@@ -1,6 +1,6 @@
 /**
  * The floating dock at the bottom centre of the canvas: one button per tool
- * popover (Source, 1 Grid, 2 Content, 3 Drive), a separator, then Looks.
+ * popover (Source, Grid, Content, Drive), a separator, then Looks.
  * Each button shows its keyboard key and opens or closes its popover.
  */
 
@@ -17,9 +17,9 @@ interface DockItem {
 
 const STEP_ITEMS: readonly DockItem[] = [
   { id: 'source', label: 'Source', key: 'S' },
-  { id: 'grid', label: 'Grid', key: '1' },
-  { id: 'content', label: 'Content', key: '2' },
-  { id: 'drive', label: 'Drive', key: '3' },
+  { id: 'grid', label: 'Grid', key: 'G' },
+  { id: 'content', label: 'Content', key: 'C' },
+  { id: 'drive', label: 'Drive', key: 'D' },
 ];
 
 const LOOKS_ITEM: DockItem = { id: 'looks', label: 'Looks', key: 'L' };

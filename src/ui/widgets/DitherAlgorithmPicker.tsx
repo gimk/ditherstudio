@@ -253,11 +253,6 @@ export const DitherAlgorithmPicker: React.FC<DitherAlgorithmPickerProps> = ({
           </span>
         </div>
 
-        {/* Algorithm Description */}
-        <div className="dither-inspector-desc">
-          {currentMeta.description}
-        </div>
-
         {/* Tags */}
         {currentMeta.tags && currentMeta.tags.length > 0 && (
           <div className="dither-inspector-tags">

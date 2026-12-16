@@ -57,6 +57,35 @@ export function sourceName(source: ChainSource, names: NameLookup): string {
   }
 }
 
+/** Plain words for the two ends (0 and 1) of each image channel. */
+const CHANNEL_ENDS: Partial<Record<string, [string, string]>> = {
+  brightness: ['Dark', 'Light'],
+  darkness: ['Light', 'Dark'],
+  red: ['No red', 'Full red'],
+  green: ['No green', 'Full green'],
+  blue: ['No blue', 'Full blue'],
+  alpha: ['Clear', 'Solid'],
+  saturation: ['Grey', 'Vivid'],
+  chroma: ['Grey', 'Vivid'],
+  coverage: ['Empty', 'Full'],
+  x: ['Left', 'Right'],
+  y: ['Top', 'Bottom'],
+  row: ['First row', 'Last row'],
+  col: ['First column', 'Last column'],
+  index: ['First cell', 'Last cell'],
+  distanceToCenter: ['Center', 'Edge'],
+};
+
+/**
+ * What 0 and 1 mean for a source, in words a person reads: "Dark" and "Light" for
+ * Brightness. Sources with no natural words (knobs, your channels, hue, random)
+ * give "Low" and "High".
+ */
+export function sourceEnds(source: ChainSource): [string, string] {
+  if (source.kind === 'channel') return CHANNEL_ENDS[source.id] ?? ['Low', 'High'];
+  return ['Low', 'High'];
+}
+
 /** The value of a parameter now: a number, or the current value of its knob. */
 export function resolveParam(value: ParamValue, knobs: readonly Knob[]): number {
   if (typeof value === 'number') return value;

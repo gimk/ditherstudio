@@ -843,7 +843,7 @@ and shape drop-downs, the Draw section, and a Game Boy palette link. Four parall
 subagents built grids, shapes, draw order and colour links.
 
 Checks at the end of Phase 5b: `tsc -b` clean, `vite build` OK, 709 Vitest tests pass.
-Visual checks in the built-in browser at 1600 × 950: dock and popovers (keys S, 1, 2, 3,
+Visual checks in the built-in browser at 1600 × 950: dock and popovers (keys S, 1, 2, 3 — since changed to S, G, C, D —
 L), a link opened from the Drive popover moving to the sheet, the sheet tabs, the
 before/after compare, the surround swatches, the Looks popover, the hover pop-up on a
 step card, and the tools hiding during a canvas drag. Phase 5b was built in two rounds
@@ -915,7 +915,7 @@ canvas-first shell that replaced it.
 - Phase 5b layout: canvas first. The output fills the window; the tools float over it.
   - Top bar: before/after compare (key B), canvas surround (black, grey, paper; separate
     from the UI theme), and "All settings".
-  - Dock at the bottom: Source, Grid, Content, Drive, Looks (keys S, 1, 2, 3, L). Each
+  - Dock at the bottom: Source, Grid, Content, Drive, Looks (keys S, G, C, D, L). Each
     opens a popover above the dock with the main controls only. Escape closes it.
   - Side sheet on the right (default 440 px, 360–720): every setting, in tabs Source,
     1 Grid, 2 Content, 3 Drive; optional settings in "More" areas. Opening it closes the

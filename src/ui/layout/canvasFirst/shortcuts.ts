@@ -1,7 +1,7 @@
 /**
  * Keyboard shortcuts of the canvas-first shell.
  *
- * S, 1, 2, 3, L open a popover (the same key again closes it). B toggles the
+ * S, G, C, D, L open a popover (the same key again closes it). B toggles the
  * before/after compare. Escape closes the popover if one is open, else the sheet.
  * Keys are ignored while a text field, a select or an editable area has focus,
  * and when Ctrl, Meta or Alt is held (those belong to undo, paste and the browser).
@@ -13,9 +13,9 @@ import { closePopover, closeSheet, getShellState, setCompare, togglePopover, typ
 
 const POPOVER_KEYS: Record<string, PopoverId> = {
   s: 'source',
-  '1': 'grid',
-  '2': 'content',
-  '3': 'drive',
+  g: 'grid',
+  c: 'content',
+  d: 'drive',
   l: 'looks',
 };
 

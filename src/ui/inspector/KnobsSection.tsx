@@ -121,7 +121,7 @@ const KnobRow: React.FC<{
         </button>
       </div>
       <p className={`rl-knob-usage${usedBy.length === 0 ? ' is-unused' : ''}`}>
-        {usedBy.length > 0 ? `Moves ${usedBy.join(', ')}` : 'Not used by any link yet'}
+        {usedBy.length > 0 ? `Moves ${usedBy.join(', ')}` : 'Unused'}
       </p>
 
       {menuOpen && (
@@ -173,7 +173,7 @@ export const KnobsControls: React.FC = () => {
   const update = useUpdateProject();
 
   if (knobs.length === 0) {
-    return <Hint>No knobs yet. A link or formula that creates one puts its slider here.</Hint>;
+    return <Hint>No knobs yet.</Hint>;
   }
 
   return (

@@ -85,6 +85,7 @@ export function sourceFromKey(key: string): ChainSource | null {
 
 export const SourcePicker: React.FC<{
   title: string;
+  anchor: HTMLElement | null;
   current?: ChainSource | null;
   colorAllowed: boolean;
   derived: readonly DerivedChannel[];
@@ -92,7 +93,7 @@ export const SourcePicker: React.FC<{
   excludeDerivedIds: readonly string[];
   onPick: (source: ChainSource) => void;
   onClose: () => void;
-}> = ({ title, current, colorAllowed, derived, knobs, excludeDerivedIds, onPick, onClose }) => {
+}> = ({ title, anchor, current, colorAllowed, derived, knobs, excludeDerivedIds, onPick, onClose }) => {
   const items = useMemo(
     () => sourceItems({ current, colorAllowed, derived, knobs, excludeDerivedIds }),
     [current, colorAllowed, derived, knobs, excludeDerivedIds],
@@ -100,7 +101,9 @@ export const SourcePicker: React.FC<{
   return (
     <PickerList
       title={title}
+      anchor={anchor}
       items={items}
+      descriptions={false}
       placeholder="Search sources…"
       onClose={onClose}
       onPick={(id) => {

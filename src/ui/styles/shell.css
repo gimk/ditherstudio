@@ -461,10 +461,6 @@
   padding: var(--pad-panel);
 }
 
-.step-intro {
-  margin-bottom: var(--space-1);
-}
-
 /* The forward button at the foot of a page. */
 .step-next {
   width: 100%;
@@ -620,16 +616,6 @@
   color: var(--color-text);
   font-size: var(--text-md);
   font-weight: var(--weight-strong);
-}
-
-.look-card-desc {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--color-text-3);
-  font-size: var(--text-sm);
-  line-height: var(--leading-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ==========================================================================

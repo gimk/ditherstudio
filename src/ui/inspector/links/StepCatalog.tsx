@@ -25,13 +25,15 @@ export function catalogItems(): PickerItem[] {
 }
 
 export const StepCatalog: React.FC<{
+  anchor: HTMLElement | null;
   onPick: (info: StepInfo) => void;
   onClose: () => void;
-}> = ({ onPick, onClose }) => {
+}> = ({ anchor, onPick, onClose }) => {
   const items = useMemo(catalogItems, []);
   return (
     <PickerList
       title="Add a step"
+      anchor={anchor}
       items={items}
       placeholder="Search steps…"
       onClose={onClose}

@@ -140,7 +140,6 @@ export const AdjustSection: React.FC = () => {
         resetTo={0}
         onChange={(value) => patchNumber(slider.key, value)}
       />
-      {slider.hint && <Hint>{slider.hint}</Hint>}
     </React.Fragment>
   );
 
@@ -181,7 +180,7 @@ export const AdjustSection: React.FC = () => {
           onChange={(value) => patch({ levels: value }, 'adjust.levels')}
         />
       </div>
-      {!histogram && <Hint>No histogram yet: the engine fills it once an image is loaded.</Hint>}
+      {!histogram && <Hint>No histogram yet.</Hint>}
 
       <div className="tonal-subheading">
         <span>Filters</span>

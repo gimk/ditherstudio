@@ -2,11 +2,13 @@
  * A searchable, grouped, keyboard-driven list: the step catalog, the source picker
  * and the combine-mode menu are all this one component.
  *
- * It renders in flow (not floating), so it can never be clipped by the sidebar and
- * the card it belongs to stays visible. ↑/↓ move, Enter picks, Esc closes.
+ * It floats in a dropdown under the button that opened it, so opening it never
+ * moves the cards around it. ↑/↓ move, Enter picks, Esc closes.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+import { Dropdown } from '../../widgets/Dropdown';
 
 export interface PickerItem {
   id: string;
@@ -32,12 +34,16 @@ export function filterItems(items: readonly PickerItem[], query: string): Picker
 
 export const PickerList: React.FC<{
   title: string;
+  /** The element the dropdown hangs from: the button that opened it. */
+  anchor: HTMLElement | null;
   items: readonly PickerItem[];
   searchable?: boolean;
+  /** Show each item's description under its name. Off: the description is a tooltip only. */
+  descriptions?: boolean;
   placeholder?: string;
   onPick: (id: string) => void;
   onClose: () => void;
-}> = ({ title, items, searchable = true, placeholder = 'Search…', onPick, onClose }) => {
+}> = ({ title, anchor, items, searchable = true, descriptions = true, placeholder = 'Search…', onPick, onClose }) => {
   const [query, setQuery] = useState('');
   const visible = useMemo(() => filterItems(items, query), [items, query]);
   const firstEnabled = visible.findIndex((item) => !item.disabledReason);
@@ -101,62 +107,66 @@ export const PickerList: React.FC<{
   });
 
   return (
-    <div
-      ref={rootRef}
-      className="rl-picker"
-      role="dialog"
-      aria-label={title}
-      tabIndex={-1}
-      onKeyDown={onKeyDown}
-    >
-      <div className="rl-picker-head">
-        <span>{title}</span>
-        <button type="button" className="rl-x" title="Close" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
-      {searchable && (
-        <input
-          ref={searchRef}
-          type="text"
-          className="rl-picker-search"
-          value={query}
-          placeholder={placeholder}
-          spellCheck={false}
-          aria-label={`Search: ${title}`}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      )}
-      <div className="rl-picker-scroll" role="listbox" aria-label={title}>
-        {visible.length === 0 && <p className="rl-picker-empty">Nothing matches “{query}”.</p>}
-        {groups.map((entry) => (
-          <div key={entry.group} className="rl-picker-group">
-            <span className="rl-picker-title">{entry.group}</span>
-            {entry.items.map(({ item, index }) => (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={index === cursor}
-                data-active={index === cursor}
-                className={`rl-picker-item${index === cursor ? ' is-cursor' : ''}${item.active ? ' is-current' : ''}`}
-                disabled={Boolean(item.disabledReason)}
-                title={item.disabledReason ?? item.description}
-                onMouseMove={() => !item.disabledReason && setCursor(index)}
-                onClick={() => onPick(item.id)}
-              >
-                {item.icon && <span className="rl-picker-icon">{item.icon}</span>}
-                <span className="rl-picker-text">
-                  <span className="rl-picker-name">{item.name}</span>
-                  <span className={`rl-picker-desc${item.disabledReason ? ' is-reason' : ''}`}>
-                    {item.disabledReason ?? item.description}
+    <Dropdown anchor={anchor} onClose={onClose}>
+      <div
+        ref={rootRef}
+        className="rl-picker"
+        role="dialog"
+        aria-label={title}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div className="rl-picker-head">
+          <span>{title}</span>
+          <button type="button" className="rl-x" title="Close" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {searchable && (
+          <input
+            ref={searchRef}
+            type="text"
+            className="rl-picker-search"
+            value={query}
+            placeholder={placeholder}
+            spellCheck={false}
+            aria-label={`Search: ${title}`}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        )}
+        <div className="rl-picker-scroll" role="listbox" aria-label={title}>
+          {visible.length === 0 && <p className="rl-picker-empty">Nothing matches “{query}”.</p>}
+          {groups.map((entry) => (
+            <div key={entry.group} className="rl-picker-group">
+              <span className="rl-picker-title">{entry.group}</span>
+              {entry.items.map(({ item, index }) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === cursor}
+                  data-active={index === cursor}
+                  className={`rl-picker-item${index === cursor ? ' is-cursor' : ''}${item.active ? ' is-current' : ''}`}
+                  disabled={Boolean(item.disabledReason)}
+                  title={item.disabledReason ?? item.description}
+                  onMouseMove={() => !item.disabledReason && setCursor(index)}
+                  onClick={() => onPick(item.id)}
+                >
+                  {item.icon && <span className="rl-picker-icon">{item.icon}</span>}
+                  <span className="rl-picker-text">
+                    <span className="rl-picker-name">{item.name}</span>
+                    {(descriptions || item.disabledReason) && (
+                      <span className={`rl-picker-desc${item.disabledReason ? ' is-reason' : ''}`}>
+                        {item.disabledReason ?? item.description}
+                      </span>
+                    )}
                   </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </Dropdown>
   );
 };

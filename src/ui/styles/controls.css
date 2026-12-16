@@ -99,8 +99,7 @@
    Text: hints, notes, units, alerts
    ========================================================================== */
 
-.rework-hint,
-.step-intro {
+.rework-hint {
   color: var(--color-text-3);
   font-size: var(--text-sm);
   line-height: var(--leading-loose);

@@ -31,7 +31,6 @@ export const ContentStep: React.FC<ContentStepProps> = ({ compact = false }) => 
 
   return (
     <div className="step-page">
-      <p className="step-intro">Choose what each cell draws.</p>
 
       <div className="step-main">
         <ContentTypeControls />
@@ -43,7 +42,7 @@ export const ContentStep: React.FC<ContentStepProps> = ({ compact = false }) => 
         </More>
       )}
 
-      <More label="Draw order and blend" summary="order, blend" persistKey="content-draw">
+      <More label="Draw order and blend" persistKey="content-draw">
         <DrawControls />
       </More>
 

@@ -39,10 +39,6 @@ export const SamplingControls: React.FC = () => {
           image, smoother.
         </Hint>
       )}
-      <Hint>
-        AREA averages in linear light, so pixelated edges keep their brightness. CENTER is the crisp,
-        aliased look.
-      </Hint>
     </>
   );
 };

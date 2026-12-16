@@ -59,8 +59,6 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
-      <p className="step-intro">Fix a value, or link it to the image so each cell gets its own.</p>
-
       <div className="step-main">
         <PropertyRows props={MAIN_PROPS} />
       </div>
@@ -68,18 +66,18 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
       {layer.content.type === 'shape' && (
         <More
           label="Outline"
-          summary={outlineLinked > 0 ? `${outlineLinked} linked` : 'stroke width and colour'}
+          summary={outlineLinked > 0 ? `${outlineLinked} linked` : undefined}
           persistKey="drive-outline"
         >
           <PropertyRows props={OUTLINE_PROPS} />
         </More>
       )}
 
-      <More label="Knobs" summary="sliders shared by your links" count={knobCount} persistKey="drive-knobs">
+      <More label="Knobs" count={knobCount} persistKey="drive-knobs">
         <KnobsControls />
       </More>
 
-      <More label="Custom channels" summary="named formulas" count={channelCount} persistKey="drive-channels">
+      <More label="Custom channels" count={channelCount} persistKey="drive-channels">
         <ChannelsControls />
       </More>
     </div>

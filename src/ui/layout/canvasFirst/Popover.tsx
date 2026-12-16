@@ -102,6 +102,7 @@ export const Popover: React.FC = () => {
       if (ref.current?.contains(target)) return;
       if (target.closest('.cf-dock')) return;
       if (target.closest('.rework-hover-preview')) return;
+      if (target.closest('.ui-dropdown')) return;
       if (target.closest('select, option')) return;
       closePopover();
     };

@@ -1,6 +1,7 @@
 /**
- * The inline link editor (§6): header (`Steps | Formula` + Unlink), the chain of
- * step cards with live histograms and canvas heat-map hover, or the formula tab.
+ * The inline link editor (§6): header (`Steps | Formula`), the chain of
+ * step cards with live histograms and canvas heat-map hover, or the formula tab,
+ * then a quiet footer to unlink.
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -155,16 +156,6 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
             )}
           </button>
         </div>
-        {onUnlink && (
-          <button
-            type="button"
-            className="btn btn-sm rl-unlink-btn"
-            title="Stop following the image and go back to the value this had before"
-            onClick={onUnlink}
-          >
-            <Pin size={12} aria-hidden /> Use a fixed value
-          </button>
-        )}
       </div>
 
       {tab === 'steps' ? (
@@ -208,6 +199,19 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
           onValidChange={handleValidChange}
           draftKey={draftKey}
         />
+      )}
+
+      {onUnlink && (
+        <div className="rl-editor-foot">
+          <button
+            type="button"
+            className="rl-unlink-btn"
+            title="Stop following the image and go back to the value this had before"
+            onClick={onUnlink}
+          >
+            <Pin size={12} aria-hidden /> Stop linking, use a fixed value
+          </button>
+        </div>
       )}
     </div>
   );

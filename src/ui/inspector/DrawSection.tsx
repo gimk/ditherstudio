@@ -189,7 +189,6 @@ export const DrawControls: React.FC = () => {
               })
             }
           />
-          <Hint>Cells with no value at all are drawn first, so they sit at the bottom.</Hint>
         </>
       )}
 

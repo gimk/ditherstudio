@@ -42,7 +42,8 @@ const CombineModeMenu: React.FC<{
   mode: CombineMode;
   onPick: (mode: CombineMode) => void;
 }> = ({ mode, onPick }) => {
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const open = anchor !== null;
   const items: PickerItem[] = COMBINE_MODES.map((entry) => ({
     id: entry.mode,
     group: 'How to combine',
@@ -59,7 +60,7 @@ const CombineModeMenu: React.FC<{
           className="btn btn-sm rl-select-btn"
           aria-expanded={open}
           title={COMBINE_MODES.find((entry) => entry.mode === mode)?.description}
-          onClick={() => setOpen((value) => !value)}
+          onClick={(event) => setAnchor(open ? null : event.currentTarget)}
         >
           <span>{combineModeName(mode)}</span>
           <ChevronDown size={11} aria-hidden />
@@ -68,11 +69,13 @@ const CombineModeMenu: React.FC<{
       {open && (
         <PickerList
           title="How to combine"
+          anchor={anchor}
           items={items}
           searchable={false}
-          onClose={() => setOpen(false)}
+          descriptions={false}
+          onClose={() => setAnchor(null)}
           onPick={(id) => {
-            setOpen(false);
+            setAnchor(null);
             onPick(id as CombineMode);
           }}
         />
@@ -250,6 +253,8 @@ export const StepCard: React.FC<StepCardProps> = ({
       icon={<StepIcon name={info.icon} />}
       title={step.kind === 'combine' ? 'Combine with' : info.name}
       disabled={step.disabled === true}
+      axis={['0', '1']}
+      caption="cells after this step"
       tools={{
         onToggle,
         onRemove,

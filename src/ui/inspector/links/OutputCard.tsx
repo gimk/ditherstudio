@@ -24,7 +24,7 @@ import {
 import { DeferredColorInput, NumberInput } from '../../widgets/controlPrimitives';
 import { colorToHex, hexToColor } from '../colorHex';
 import { CardFrame } from './CardFrame';
-import { OUTPUT_KEY, SOURCE_KEY, formatNumber, resolveParam } from './linkModel';
+import { OUTPUT_KEY, resolveParam, sourceEnds } from './linkModel';
 import { useChainEditor, type ChainChange } from './chainContext';
 import { ParamControl } from './ParamControl';
 
@@ -68,43 +68,44 @@ export const OutputCard: React.FC<{ chain: Chain; onChange: ChainChange }> = ({
       bare: true,
       unit: spec.unit || undefined,
     } as const;
-    // The finished values sit outside 0–1, where the bins cannot hold them, so the
-    // card shows what goes in (0–1) with its ends labelled in what comes out.
-    const inputKey = chain.steps.length > 0 ? chain.steps[chain.steps.length - 1].uid : SOURCE_KEY;
-    const ends: [string, string] = [
-      `${formatNumber(resolveParam(output.lo, editor.knobs))}${spec.unit}`,
-      `${formatNumber(resolveParam(output.hi, editor.knobs))}${spec.unit}`,
-    ];
+    // Each row: Min or Max (from the values, so an inverted range still reads
+    // right), then which cells get it, in words: "for dark cells" when Brightness
+    // comes straight in, "for low values" once steps have reshaped the values.
+    const [lowWord, highWord] =
+      chain.steps.length === 0
+        ? sourceEnds(chain.source).map((word) => `${word.toLowerCase()} cells`)
+        : ['low values', 'high values'];
+    const loIsMin = resolveParam(output.lo, editor.knobs) <= resolveParam(output.hi, editor.knobs);
+    const row = (end: 'lo' | 'hi'): React.ReactNode => {
+      const isMin = end === 'lo' ? loIsMin : !loIsMin;
+      const who = end === 'lo' ? lowWord : highWord;
+      return (
+        <div className="rl-map-row">
+          <span className="rl-map-from" title={end === 'lo' ? 'Where the value is 0' : 'Where the value is 1'}>
+            <span className="rl-map-name">{isMin ? 'Min' : 'Max'}</span>
+            <span className="rl-map-who">for {who}</span>
+          </span>
+          <ParamControl
+            {...common}
+            label={`${spec.label} ${isMin ? 'min' : 'max'}, for ${who}`}
+            value={output[end]}
+            coalesceKey={`chain.out.${end}`}
+            onSet={(value, opts) => onChange({ ...chain, output: { ...output, [end]: value } }, opts)}
+          />
+        </div>
+      );
+    };
     return (
       <CardFrame
         cardKey={OUTPUT_KEY}
         className="rl-output"
         icon={<ArrowRightToLine size={13} aria-hidden />}
-        title={`${spec.label} range`}
-        histogramKey={inputKey}
-        axis={ends}
+        title={spec.label}
+        histogram={false}
       >
-        <div className="rl-out-grid">
-          <div className="rl-out-field">
-            <span className="rl-out-label">At 0</span>
-            <ParamControl
-              {...common}
-              label={`${spec.label} at 0`}
-              value={output.lo}
-              coalesceKey="chain.out.lo"
-              onSet={(lo, opts) => onChange({ ...chain, output: { ...output, lo } }, opts)}
-            />
-          </div>
-          <div className="rl-out-field">
-            <span className="rl-out-label">At 1</span>
-            <ParamControl
-              {...common}
-              label={`${spec.label} at 1`}
-              value={output.hi}
-              coalesceKey="chain.out.hi"
-              onSet={(hi, opts) => onChange({ ...chain, output: { ...output, hi } }, opts)}
-            />
-          </div>
+        <div className="rl-map">
+          {row('lo')}
+          {row('hi')}
         </div>
       </CardFrame>
     );
@@ -123,9 +124,9 @@ export const OutputCard: React.FC<{ chain: Chain; onChange: ChainChange }> = ({
         className="rl-output"
         icon={<ArrowRightToLine size={13} aria-hidden />}
         title={`Output ${COLOR_OUTPUTS.gradient.name.toLowerCase()}`}
+        histogram={false}
       >
         <ModeSwitch active="gradient" onPick={(mode) => setOutput(switchTo(output, mode))} />
-        <p className="rl-hint">{COLOR_OUTPUTS.gradient.description}</p>
         <div className="rl-gradient-bar" style={{ background: barBackground(stops, false) }} />
         <PresetRow
           label="Gradient presets"
@@ -199,11 +200,9 @@ export const OutputCard: React.FC<{ chain: Chain; onChange: ChainChange }> = ({
         className="rl-output"
         icon={<ArrowRightToLine size={13} aria-hidden />}
         title={`Output ${COLOR_OUTPUTS.palette.name.toLowerCase()}`}
+        histogram={false}
       >
         <ModeSwitch active="palette" onPick={(mode) => setOutput(switchTo(output, mode))} />
-        <p className="rl-hint">
-          {COLOR_OUTPUTS.palette.description} {PALETTE_HINT}
-        </p>
         <div className="rl-gradient-bar" style={{ background: barBackground(colors.map((color, i) => ({ pos: i, color })), true) }} />
         <PresetRow
           label="Palette presets"
@@ -293,6 +292,7 @@ const ModeSwitch: React.FC<{ active: 'gradient' | 'palette'; onPick: (mode: 'gra
         type="button"
         className="btn btn-sm rl-mode-btn"
         aria-pressed={active === mode}
+        title={mode === 'palette' ? `${COLOR_OUTPUTS[mode].description} ${PALETTE_HINT}` : COLOR_OUTPUTS[mode].description}
         onClick={() => {
           if (mode !== active) onPick(mode);
         }}

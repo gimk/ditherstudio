@@ -26,15 +26,9 @@ export const GridStep: React.FC<GridStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
-      <p className="step-intro">Choose how the image is cut into cells.</p>
-
       <GridMainControls />
 
-      <More
-        label="Placement and sampling"
-        summary="offset, jitter, seed, outside, sampling"
-        persistKey="grid-more"
-      >
+      <More label="Placement and sampling" persistKey="grid-more">
         <GridPlacementControls />
         <SamplingControls />
       </More>

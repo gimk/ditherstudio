@@ -459,12 +459,6 @@
   gap: var(--space-2);
 }
 
-.dither-inspector-desc {
-  color: var(--color-text-2);
-  font-size: var(--text-sm);
-  line-height: var(--leading-loose);
-}
-
 .dither-inspector-tags {
   display: flex;
   flex-wrap: wrap;

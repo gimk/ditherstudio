@@ -20,10 +20,19 @@ import { SourceCard } from './SourceCard';
 import { StepCard } from './StepCard';
 import { StepCatalog } from './StepCatalog';
 
+/** A small numbered heading between the parts of the top column. */
+const Stage: React.FC<{ n: number; label: string; note?: string }> = ({ n, label, note }) => (
+  <div className="rl-stage">
+    <span className="rl-stage-n">{n}</span>
+    <span className="rl-stage-label">{label}</span>
+    {note && <span className="rl-stage-note">{note}</span>}
+  </div>
+);
+
 /** What is being dragged: only a card of the same column may drop on it. */
 let dragging: { columnId: string; uid: string } | null = null;
 
-const Connector: React.FC<{ onAdd: () => void; open: boolean }> = ({ onAdd, open }) => (
+const Connector: React.FC<{ onAdd: (event: React.MouseEvent<HTMLButtonElement>) => void; open: boolean }> = ({ onAdd, open }) => (
   <div className={`rl-connector${open ? ' is-open' : ''}`}>
     <button
       type="button"
@@ -46,7 +55,10 @@ export const ChainColumn: React.FC<{
   const editor = useChainEditor();
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
-  const [catalogAt, setCatalogAt] = useState<number | null>(null);
+  const [catalog, setCatalog] = useState<{ at: number; anchor: HTMLElement } | null>(null);
+  const catalogAt = catalog?.at ?? null;
+  const toggleCatalog = (at: number) => (event: React.MouseEvent<HTMLElement>): void =>
+    setCatalog(catalogAt === at ? null : { at, anchor: event.currentTarget });
   const [drop, setDrop] = useState<{ index: number; after: boolean } | null>(null);
   const top = depth === 0;
   const sourceKey = top ? SOURCE_KEY : `${columnId}:src`;
@@ -63,15 +75,19 @@ export const ChainColumn: React.FC<{
 
   const insertAt = (index: number, info: StepInfo): void => {
     const step = info.make();
-    setCatalogAt(null);
+    setCatalog(null);
     pendingFocus.current = step.uid;
     editor.markInserted(step.uid);
     onChange(insertStep(chain, index, step));
   };
 
-  const catalog = (index: number): React.ReactNode =>
-    catalogAt === index ? (
-      <StepCatalog onClose={() => setCatalogAt(null)} onPick={(info) => insertAt(index, info)} />
+  const catalogAtSlot = (index: number): React.ReactNode =>
+    catalog && catalog.at === index ? (
+      <StepCatalog
+        anchor={catalog.anchor}
+        onClose={() => setCatalog(null)}
+        onPick={(info) => insertAt(index, info)}
+      />
     ) : null;
 
   const move = (index: number, to: number): void => {
@@ -123,7 +139,8 @@ export const ChainColumn: React.FC<{
   });
 
   return (
-    <div className="rl-column" ref={rootRef}>
+    <div className={`rl-column${top ? ' is-top' : ''}`} ref={rootRef}>
+      {top && <Stage n={1} label="Read from the image" />}
       <SourceCard
         cardKey={sourceKey}
         source={chain.source}
@@ -132,10 +149,11 @@ export const ChainColumn: React.FC<{
           onChange(top ? changeSource(editor.target, chain, source) : { ...chain, source })
         }
       />
+      {top && <Stage n={2} label="Adjust" note="optional" />}
       {chain.steps.map((step, index) => (
         <React.Fragment key={step.uid}>
-          <Connector onAdd={() => setCatalogAt(catalogAt === index ? null : index)} open={catalogAt === index} />
-          {catalog(index)}
+          <Connector onAdd={toggleCatalog(index)} open={catalogAt === index} />
+          {catalogAtSlot(index)}
           <StepCard
             step={step}
             nestedDepth={depth}
@@ -161,17 +179,21 @@ export const ChainColumn: React.FC<{
           />
         </React.Fragment>
       ))}
-      {catalog(chain.steps.length)}
-      <button
-        type="button"
-        className="btn btn-sm rl-add-step"
-        onClick={() => setCatalogAt(catalogAt === chain.steps.length ? null : chain.steps.length)}
-      >
-        <Plus size={12} aria-hidden /> Add step
-      </button>
+      {catalogAtSlot(chain.steps.length)}
+      <div className="rl-add-row">
+        <button
+          type="button"
+          className="btn btn-sm rl-add-step"
+          aria-expanded={catalogAt === chain.steps.length}
+          onClick={toggleCatalog(chain.steps.length)}
+        >
+          <Plus size={12} aria-hidden />
+          <span>Add a step</span>
+        </button>
+      </div>
       {top && editor.target !== 'derived' && chain.output.kind !== 'direct' && (
         <>
-          <div className="rl-connector is-static" />
+          <Stage n={3} label="Output" />
           <OutputCard chain={chain} onChange={onChange} />
         </>
       )}

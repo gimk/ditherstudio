@@ -293,11 +293,6 @@ const GlyphOptions: React.FC<{ content: GlyphContent; onChange: (next: GlyphCont
       options={ORDER_OPTIONS}
       onChange={(order) => onChange({ ...content, order })}
     />
-    <Hint>
-      {content.order === 'coverage'
-        ? 'Glyphs are sorted dark → light by their ink coverage, so any string becomes a density ramp.'
-        : 'The set keeps the order you typed it in; the Choice link maps 0 → 1 onto that order.'}
-    </Hint>
   </>
 );
 
@@ -528,7 +523,6 @@ const ImageOptions: React.FC<{
             onEdit((current) => ({ ...current, variety }), { coalesceKey: 'images.variety' })
           }
         />
-        <Hint>Stops one photo repeating next to itself. 0 allows repeats, 1 avoids them.</Hint>
         <SliderRow
           label="Dither"
           value={content.matchDither}
@@ -540,10 +534,6 @@ const ImageOptions: React.FC<{
             onEdit((current) => ({ ...current, matchDither }), { coalesceKey: 'images.matchDither' })
           }
         />
-        <Hint>
-          Spreads each cell’s colour error onto its neighbours, so the mosaic blends like a print. 0
-          is off.
-        </Hint>
       </>
     ) : (
       <ChoiceRow
@@ -676,7 +666,6 @@ export const ContentTypeControls: React.FC = () => {
               a shape, Glyphs or Images replaces it.
             </Hint>
           )}
-          <Hint>Size 1 draws a shape exactly one cell wide. Values above 1 overlap the neighbours.</Hint>
         </>
       )}
     </>

@@ -183,10 +183,7 @@ export const ChannelsControls: React.FC = () => {
   return (
     <>
       {channels.length === 0 && (
-        <Hint>
-          A channel is a named value you define once and reuse in any link: “ink = dither(darkness,
-          Atkinson, 4)”. Links read it from the source picker.
-        </Hint>
+        <Hint>No channels yet.</Hint>
       )}
 
       {channels.map((channel) => (

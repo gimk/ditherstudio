@@ -14,7 +14,6 @@ import { ColorRow, RowShell, ToggleRow } from './controlKit';
 import { useDocumentSlice, useUpdateProject } from './layerEdit';
 import { NumberInput } from '../widgets/controlPrimitives';
 import { BLACK } from '../../core/expr/links';
-import { colorToHex } from './colorHex';
 
 const MIN_SIZE = 16;
 const MAX_SIZE = 8192;
@@ -48,7 +47,6 @@ export const CanvasSection: React.FC = () => {
     );
   };
 
-  const backgroundHex = canvas.background === 'transparent' ? colorToHex(BLACK) : colorToHex(canvas.background);
   const transparent = canvas.background === 'transparent';
 
   return (
@@ -101,10 +99,6 @@ export const CanvasSection: React.FC = () => {
           update((project) => ({ ...project, canvas: { ...project.canvas, background: color } }))
         }
       />
-      <p className="rework-hint">
-        Output units. Cell size is a fraction of the canvas, so resizing keeps the column count.
-        {transparent ? ' Background is transparent.' : ` Background ${backgroundHex.toUpperCase()}.`}
-      </p>
     </CollapsibleSection>
   );
 };

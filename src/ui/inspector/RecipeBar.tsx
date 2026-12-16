@@ -52,7 +52,6 @@ export const LooksGrid: React.FC<LooksGridProps> = ({ onPicked }) => {
             }}
           >
             <span className="look-card-name">{recipe.label}</span>
-            <span className="look-card-desc">{recipe.description}</span>
           </button>
         ))}
       </div>
