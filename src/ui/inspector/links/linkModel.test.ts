@@ -155,6 +155,24 @@ describe('linkModel sources & inspection', () => {
     expect(backToColor.output.kind).toBe('direct');
   });
 
+  it('keeps a palette output when the number source changes', () => {
+    const palette: Chain = {
+      source: { kind: 'channel', id: 'brightness' },
+      steps: [],
+      output: {
+        kind: 'palette',
+        colors: [
+          { r: 0, g: 0, b: 0, a: 1 },
+          { r: 1, g: 1, b: 1, a: 1 },
+        ],
+      },
+    };
+    const moved = changeSource('color', palette, { kind: 'channel', id: 'darkness' });
+    expect(moved.output).toEqual(palette.output);
+    const summary = chainSummary(palette, EMPTY_NAMES);
+    expect(summary[summary.length - 1].text).toBe('palette 2');
+  });
+
   it('plans inspection keys for top chain and combine sub-chain and deduplicates errors', () => {
     const chain: Chain = {
       source: { kind: 'channel', id: 'darkness' },

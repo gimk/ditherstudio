@@ -408,6 +408,31 @@ export const COMBINE_MODES: CombineModeInfo[] = [
   },
 ];
 
+/* -------------------------------------------------------------------------- */
+/* Colour outputs                                                             */
+/* -------------------------------------------------------------------------- */
+
+export interface ColorOutputInfo {
+  kind: 'gradient' | 'palette';
+  /** Plain name, e.g. 'Palette'. */
+  name: string;
+  description: string;
+}
+
+/** The two ways a number becomes a colour, as the output card names them. */
+export const COLOR_OUTPUTS: Record<'gradient' | 'palette', ColorOutputInfo> = {
+  gradient: {
+    kind: 'gradient',
+    name: 'Gradient',
+    description: 'Blends smoothly between the colours by the value: 0 gives the first, 1 the last.',
+  },
+  palette: {
+    kind: 'palette',
+    name: 'Palette',
+    description: 'Picks one colour from a list by the value: no blending, like a print with few inks.',
+  },
+};
+
 /** The catalog entry for a combine mode. */
 export function combineModeInfo(mode: CombineMode): CombineModeInfo {
   const found = COMBINE_MODES.find((entry) => entry.mode === mode);

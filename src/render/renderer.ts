@@ -10,6 +10,7 @@
  * `RenderBackend` is the seam a WebGPU backend can implement later.
  */
 
+import type { BlendMode } from '../core/document/types';
 import {
   clampInstanceCount,
   INSTANCE_BYTE_OFFSET,
@@ -42,7 +43,16 @@ export interface ImageSetTextures {
 }
 
 export interface RenderBackend {
-  setInstances(buffer: InstanceBuffer): void;
+  /**
+   * Uploads the instances. `backgroundCount` (0 or 1) says how many leading
+   * records are the canvas background, which is always drawn with normal blending.
+   */
+  setInstances(buffer: InstanceBuffer, backgroundCount?: number): void;
+  /**
+   * How the layer's own instances overlap (§4.8). Applied to every instance
+   * after the background; `normal` is the single-draw path.
+   */
+  setInnerBlend(mode: BlendMode): void;
   /** The glyph SDF atlas, or null to draw no glyphs. */
   setGlyphAtlas(atlas: GlyphAtlas | null): void;
   /** The image set's thumbnails, or null to draw no images. */
@@ -114,6 +124,9 @@ export class Renderer implements RenderBackend {
   /** Last data handed to `setInstances`, so a context restore can upload it again. */
   private lastInstances: InstanceBuffer | null = null;
   private instanceCount = 0;
+  /** Leading records drawn with normal blending before the inner blend starts: 0 or 1. */
+  private backgroundCount = 0;
+  private innerBlend: BlendMode = 'normal';
 
   /**
    * The atlas is kept on the CPU as well as on the GPU: `data` is what a context
@@ -155,11 +168,25 @@ export class Renderer implements RenderBackend {
   }
 
   /** Uploads the instance data. Reuses the GPU allocation while it fits. */
-  setInstances(buffer: InstanceBuffer): void {
+  setInstances(buffer: InstanceBuffer, backgroundCount = 0): void {
     if (this.disposed) return;
     this.lastInstances = buffer;
     this.instanceCount = clampInstanceCount(buffer);
+    this.backgroundCount = backgroundCount >= 1 ? 1 : 0;
     this.uploadInstances();
+    this.requestRender();
+  }
+
+  /**
+   * Sets how a layer's instances overlap. Only what fixed-function blending can
+   * express is real: `normal`, `multiply` (DST_COLOR), `screen` (ONE_MINUS_SRC_COLOR)
+   * and `add`. `overlay` and `difference` need the destination colour in the shader,
+   * so they draw as `normal` until a shader pass exists.
+   */
+  setInnerBlend(mode: BlendMode): void {
+    if (this.disposed) return;
+    if (mode === this.innerBlend) return;
+    this.innerBlend = mode;
     this.requestRender();
   }
 
@@ -259,8 +286,6 @@ export class Renderer implements RenderBackend {
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.SCISSOR_TEST);
     gl.enable(gl.BLEND);
-    gl.blendEquation(gl.FUNC_ADD);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     // The drawing buffer is premultiplied, so the clear color must be too.
     gl.clearColor(r * a, g * a, b * a, a);
@@ -279,10 +304,51 @@ export class Renderer implements RenderBackend {
 
     if (resources.instances.bytes === 0) return;
 
-    // One call: 4 vertices (triangle strip) × one instance per cell.
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.instanceCount);
+    const background = Math.min(this.backgroundCount, this.instanceCount);
+    if (background === 0 || this.innerBlend === 'normal') {
+      // One call: 4 vertices (triangle strip) × one instance per cell.
+      this.applyBlend(this.innerBlend);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.instanceCount);
+    } else {
+      // The background is record 0 and always normal; the rest get the inner blend.
+      this.applyBlend('normal');
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, background);
+
+      const rest = this.instanceCount - background;
+      if (rest > 0) {
+        this.applyBlend(this.innerBlend);
+        this.pointAttributes(background * INSTANCE_BYTE_STRIDE);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, rest);
+        this.pointAttributes(0);
+      }
+    }
 
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * Sets the blend function for one draw. Colour is premultiplied, so each
+   * function is written for a premultiplied source (rework-plan.md §4.8).
+   * Alpha always accumulates with the normal "over" rule, except for `add`.
+   */
+  private applyBlend(mode: BlendMode): void {
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.FUNC_ADD);
+    switch (mode) {
+      case 'multiply':
+        gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        break;
+      case 'screen':
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        break;
+      case 'add':
+        gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        break;
+      default:
+        // normal, and overlay / difference, which fixed-function blending cannot do.
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
   }
 
   dispose(): void {
@@ -348,12 +414,12 @@ export class Renderer implements RenderBackend {
   }
 
   /** Attribute pointers for the interleaved record; called with the VAO bound. */
-  private setupAttributes(): void {
+  private setupAttributes(firstRecordByte = 0): void {
     const gl = this.gl;
 
     const attribute = (location: number, size: number, field: number) => {
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_BYTE_STRIDE, field);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_BYTE_STRIDE, firstRecordByte + field);
       gl.vertexAttribDivisor(location, 1);
     };
 
@@ -366,6 +432,22 @@ export class Renderer implements RenderBackend {
     attribute(SHAPE_ATTRIB.shape, 1, INSTANCE_BYTE_OFFSET.p0);
     attribute(SHAPE_ATTRIB.param, 1, INSTANCE_BYTE_OFFSET.p1);
     attribute(SHAPE_ATTRIB.setIndex, 1, INSTANCE_BYTE_OFFSET.setIndex);
+  }
+
+  /**
+   * Re-points the instance attributes so that record 0 of the draw is the buffer
+   * record `firstRecordByte / INSTANCE_BYTE_STRIDE`. Used to skip the background.
+   * The VAO records the pointers, so this is undone with `pointAttributes(0)`.
+   */
+  private pointAttributes(firstRecordByte: number): void {
+    const resources = this.resources;
+    if (!resources) return;
+    const gl = this.gl;
+    // The VAO stays bound: render() is in the middle of drawing with it.
+    gl.bindVertexArray(resources.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, resources.instances.name);
+    this.setupAttributes(firstRecordByte);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   private uploadInstances(): void {

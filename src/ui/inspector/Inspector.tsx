@@ -20,6 +20,7 @@ import { GridSection } from './GridSection';
 import { SamplingSection } from './SamplingSection';
 import { ContentSection } from './ContentSection';
 import { PropertiesSection } from './PropertiesSection';
+import { DrawSection } from './DrawSection';
 import { ChannelsSection } from './ChannelsSection';
 
 export const Inspector: React.FC = () => {
@@ -43,6 +44,7 @@ export const Inspector: React.FC = () => {
           <SamplingSection />
           <ContentSection />
           <PropertiesSection />
+          <DrawSection />
           <ChannelsSection />
         </AccordionProvider>
       </OpenEditorProvider>

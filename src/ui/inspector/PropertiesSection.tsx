@@ -1,7 +1,9 @@
 /**
  * Properties section (§4.6, §4.7, §6) — choice (for set content), size, color,
  * rotation, opacity. Phase 4 adds tint for image content: the amount an image is
- * mixed towards the colour, and "Tint color" for that colour.
+ * mixed towards the colour, and "Tint color" for that colour. Shape content adds
+ * its own parameters (roundness, thickness, star points and inner radius, polygon
+ * sides) and the outline: stroke width and stroke colour.
  *
  * A constant row has its control and a link button (Level 1). A linked row shows
  * a one-line summary of its chain; clicking the summary opens the inline chain and
@@ -12,7 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { Link2 } from 'lucide-react';
 
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
-import type { Color, Expr, Layer, PropertyId, PropValue } from '../../core/document/types';
+import type { Color, Expr, Layer, PropertyId, PropValue, ShapeKind } from '../../core/document/types';
 import { defaultChainFor, fromChain } from '../../core/expr/chain';
 import type { ChainSource } from '../../core/expr/chainTypes';
 import { WHITE } from '../../core/expr/links';
@@ -47,6 +49,14 @@ interface PropDef {
   imageHint?: string;
   /** Only shown for image content. */
   imagesOnly?: boolean;
+  /** Only shown for shape content of these kinds. */
+  shapes?: readonly ShapeKind[];
+  /** Only shown for shape content, of any kind (glyphs and images have no outline). */
+  shapeContentOnly?: boolean;
+  /** Value shown and reset to when nothing sets the property. Default: DEFAULT_CONST. */
+  fallback?: number | Color;
+  /** Fallback per shape kind, when the default depends on the shape (ring vs line). */
+  shapeFallback?: Partial<Record<ShapeKind, number>>;
 }
 
 const DEFS: PropDef[] = [
@@ -105,6 +115,105 @@ const DEFS: PropDef[] = [
     imagesOnly: true,
   },
   {
+    prop: 'roundness',
+    label: 'Roundness',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    linkMin: 0,
+    linkMax: 1,
+    unit: '',
+    hint: 'Corner radius of a rounded square. 0 is sharp; 1 is as round as the short side allows.',
+    shapes: ['roundedSquare'],
+    fallback: 0.3,
+  },
+  {
+    prop: 'thickness',
+    label: 'Thickness',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    linkMin: 0,
+    linkMax: 1,
+    unit: '',
+    hint: 'How thick the ring band, line or cross arm is, as a share of the shape. 0.3 reads well.',
+    shapes: ['ring', 'line', 'cross'],
+    fallback: 0.3,
+    shapeFallback: { ring: 0.3, cross: 0.3, line: 0.2 },
+  },
+  {
+    prop: 'points',
+    label: 'Points',
+    kind: 'number',
+    min: 3,
+    max: 12,
+    step: 1,
+    linkMin: 3,
+    linkMax: 12,
+    unit: '',
+    hint: 'Number of points of the star, from 3 to 12.',
+    shapes: ['star'],
+    fallback: 5,
+  },
+  {
+    prop: 'innerRadius',
+    label: 'Inner radius',
+    kind: 'number',
+    min: 0.05,
+    max: 0.95,
+    step: 0.01,
+    linkMin: 0,
+    linkMax: 1,
+    unit: '',
+    hint: 'How deep the notches between the points are, as a share of the outer radius. 0.5 is a classic star.',
+    shapes: ['star'],
+    fallback: 0.5,
+  },
+  {
+    prop: 'sides',
+    label: 'Sides',
+    kind: 'number',
+    min: 3,
+    max: 12,
+    step: 1,
+    linkMin: 3,
+    linkMax: 12,
+    unit: '',
+    hint: 'Number of sides of the regular polygon, from 3 to 12.',
+    shapes: ['polygon'],
+    fallback: 6,
+  },
+  {
+    prop: 'strokeWidth',
+    label: 'Stroke width',
+    kind: 'number',
+    min: 0,
+    max: 20,
+    step: 0.5,
+    linkMin: 0,
+    linkMax: 20,
+    unit: '',
+    hint: 'Width of the outline, in output units. 0 draws no outline.',
+    shapeContentOnly: true,
+    fallback: 0,
+  },
+  {
+    prop: 'strokeColor',
+    label: 'Stroke color',
+    kind: 'color',
+    min: 0,
+    max: 1,
+    step: 1,
+    linkMin: 0,
+    linkMax: 1,
+    unit: '',
+    hint: 'Colour of the outline. It has no effect at stroke width 0.',
+    shapeContentOnly: true,
+    fallback: { r: 0, g: 0, b: 0, a: 1 },
+  },
+  {
     prop: 'rotation',
     label: 'Rotation',
     kind: 'number',
@@ -151,7 +260,9 @@ const PropertyRow: React.FC<{
   label: string;
   /** Shown as a tooltip on the row, so the hint is there without taking space. */
   hint: string;
-}> = ({ def, names, label, hint }) => {
+  /** The value the row shows when nothing sets the property. */
+  fallback: number | Color;
+}> = ({ def, names, label, hint, fallback }) => {
   const layer = useLayer();
   const updateLayer = useUpdateLayer();
   const updateProject = useUpdateProject();
@@ -213,7 +324,7 @@ const PropertyRow: React.FC<{
   };
 
   if (!expr) {
-    const constant = value && value.kind === 'const' ? value.value : DEFAULT_CONST[def.prop];
+    const constant = value && value.kind === 'const' ? value.value : fallback;
     const linkButton = (
       <LinkButton
         title={`Drive ${label.toLowerCase()} from a source`}
@@ -225,7 +336,7 @@ const PropertyRow: React.FC<{
         {def.kind === 'color' ? (
           <ColorRow
             label={label}
-            value={typeof constant === 'object' ? constant : (DEFAULT_CONST[def.prop] as Color)}
+            value={typeof constant === 'object' ? constant : (fallback as Color)}
             right={linkButton}
             onChange={(color) => setConstant(color, `prop.${def.prop}`)}
           />
@@ -238,7 +349,7 @@ const PropertyRow: React.FC<{
             hardMin={def.linkMin}
             hardMax={def.linkMax}
             step={def.step}
-            resetTo={typeof DEFAULT_CONST[def.prop] === 'number' ? (DEFAULT_CONST[def.prop] as number) : 0}
+            resetTo={typeof fallback === 'number' ? fallback : 0}
             right={linkButton}
             onChange={(next) => setConstant(next, `prop.${def.prop}`)}
           />
@@ -299,6 +410,8 @@ function isSetContent(content: { type: string }): boolean {
  */
 function isShown(def: PropDef, content: Layer['content']): boolean {
   if (def.imagesOnly) return content.type === 'images';
+  if (def.shapes) return content.type === 'shape' && def.shapes.includes(content.shape);
+  if (def.shapeContentOnly) return content.type === 'shape';
   if (!def.needsSet) return true;
   if (content.type === 'images') return content.pick === 'choice';
   return isSetContent(content);
@@ -309,6 +422,15 @@ function labelFor(def: PropDef, content: Layer['content']): string {
   if (content.type === 'glyphs' && def.setLabel) return def.setLabel;
   if (content.type === 'images' && def.imageLabel) return def.imageLabel;
   return def.label;
+}
+
+/** The value a row shows when unset: per-shape where the shape has its own default. */
+function fallbackOf(def: PropDef, content: Layer['content']): number | Color {
+  if (def.shapeFallback && content.type === 'shape') {
+    const value = def.shapeFallback[content.shape];
+    if (value !== undefined) return value;
+  }
+  return def.fallback ?? DEFAULT_CONST[def.prop];
 }
 
 export const PropertiesSection: React.FC = () => {
@@ -334,6 +456,7 @@ export const PropertiesSection: React.FC = () => {
           names={names}
           label={labelFor(def, content)}
           hint={content.type === 'images' && def.imageHint ? def.imageHint : def.hint}
+          fallback={fallbackOf(def, content)}
         />
       ))}
       <Hint>

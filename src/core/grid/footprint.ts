@@ -36,6 +36,32 @@ export const HEX_FLAT_LOCAL = new Float32Array([
 ]);
 
 /**
+ * A diamond: a square turned 45°, its vertices on the midpoints of the unit box's
+ * edges. Its bounding box is the unit box, so `w = h` is the diamond's span.
+ */
+export const DIAMOND_LOCAL = new Float32Array([0, 0.5, 0.5, 0, 0, -0.5, -0.5, 0]);
+
+/**
+ * An up-pointing triangle: apex at the top of the unit box (y = −0.5, since y runs
+ * down the screen), base along the bottom edge. A down-pointing triangle is this
+ * same polygon with the cell's angle turned by π, which keeps the bounding box.
+ */
+export const TRIANGLE_UP_LOCAL = new Float32Array([0, -0.5, 0.5, 0.5, -0.5, 0.5]);
+
+/**
+ * A regular octagon with circumradius 0.5, so its bounding box is the unit box.
+ * Vertices at multiples of π/4, starting on the +x axis.
+ */
+export const OCTAGON_LOCAL: Float32Array = (() => {
+  const out = new Float32Array(16);
+  for (let k = 0; k < 8; k += 1) {
+    out[k * 2] = 0.5 * Math.cos((k * Math.PI) / 4);
+    out[k * 2 + 1] = 0.5 * Math.sin((k * Math.PI) / 4);
+  }
+  return out;
+})();
+
+/**
  * Write cell `i`'s footprint as output-space vertices into `out` — x,y pairs, in
  * order around the shape (which for a hexagon is the polygon's own order).
  *

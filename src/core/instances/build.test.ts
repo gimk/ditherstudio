@@ -19,6 +19,8 @@ import {
   SHAPE_LINE,
   SHAPE_RING,
   SHAPE_SQUARE,
+  SHAPE_STAR,
+  SHAPE_TRIANGLE,
 } from './types';
 
 const WHITE: Color = { r: 1, g: 1, b: 1, a: 1 };
@@ -126,6 +128,29 @@ describe('buildInstances', () => {
     expect(field(buffer, 0, 'p1')).toBe(0);
     // Identity draw order: grid order.
     expect(Array.from(buffer.drawOrder.slice(0, 4))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('writes the records in reverse draw order', () => {
+    const layer: Layer = { ...layerWith({}), order: { by: 'reverse' } };
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels());
+    // The last cell is written first, so the first cell ends on top.
+    expect([0, 1, 2, 3].map((n) => [field(buffer, n, 'x'), field(buffer, n, 'y')])).toEqual([
+      [15, 15],
+      [5, 15],
+      [15, 5],
+      [5, 5],
+    ]);
+  });
+
+  it('writes the records by value, highest last so it is on top', () => {
+    const layer: Layer = {
+      ...layerWith({}),
+      order: { by: 'value', expr: { op: 'channel', id: 'x' }, descending: false },
+    };
+    // x is u: 0.25, 0.75, 0.25, 0.75. A stable sort keeps index order on ties.
+    const buffer = buildInstances(projectWith(layer), layer, cells(), samples(), channels({ x: Float32Array.from([0.25, 0.75, 0.25, 0.75]) }));
+    expect([0, 1, 2, 3].map((n) => field(buffer, n, 'x'))).toEqual([5, 5, 15, 15]);
+    expect([0, 1, 2, 3].map((n) => field(buffer, n, 'y'))).toEqual([5, 15, 5, 15]);
   });
 
   it('reads a size link through its output range', () => {
@@ -262,11 +287,36 @@ describe('buildInstances', () => {
     expect(field(lineBuffer, 0, 'p0')).toBe(SHAPE_LINE);
     expect(field(lineBuffer, 0, 'p1')).toBeCloseTo(0.2, 6);
 
-    // Not built yet: falls back to a filled square rather than drawing nothing.
-    const star = layerWith({}, { type: 'shape', shape: 'star' });
-    expect(field(buildInstances(projectWith(star), star, cells(), samples(), channels()), 0, 'p0')).toBe(
-      SHAPE_SQUARE,
+    // Each kind with no parameter of its own still carries its id.
+    const triangle = layerWith({}, { type: 'shape', shape: 'triangle' });
+    expect(field(buildInstances(projectWith(triangle), triangle, cells(), samples(), channels()), 0, 'p0')).toBe(
+      SHAPE_TRIANGLE,
     );
+  });
+
+  it('writes the star id and its packed points and inner radius', () => {
+    const star = layerWith({ points: constant(6), innerRadius: constant(0.25) }, { type: 'shape', shape: 'star' });
+    const buffer = buildInstances(projectWith(star), star, cells(), samples(), channels());
+    expect(field(buffer, 0, 'p0')).toBe(SHAPE_STAR);
+    const p1 = field(buffer, 0, 'p1');
+    expect(Math.floor(p1)).toBe(6);
+    expect(p1 - 6).toBeCloseTo(0.25, 5);
+
+    // Defaults: five points, inner ratio 0.5.
+    const plain = layerWith({}, { type: 'shape', shape: 'star' });
+    const defaults = buildInstances(projectWith(plain), plain, cells(), samples(), channels());
+    expect(Math.floor(field(defaults, 0, 'p1'))).toBe(5);
+    expect(field(defaults, 0, 'p1') - 5).toBeCloseTo(0.5, 5);
+
+    // A linked point count is read per cell.
+    const linked = layerWith(
+      { points: { kind: 'link', expr: { op: 'channel', id: 'brightness' } } },
+      { type: 'shape', shape: 'star' },
+    );
+    const perCell = buildInstances(projectWith(linked), linked, cells(), samples(), channels({
+      brightness: Float32Array.from([3, 4, 5, 6]),
+    }));
+    expect([0, 1, 2, 3].map((i) => Math.floor(field(perCell, i, 'p1')))).toEqual([3, 4, 5, 6]);
   });
 
   it('reuses the buffer when it has room, and reserves the start index', () => {

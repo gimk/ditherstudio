@@ -14,6 +14,7 @@ import type { GlyphInput, ImageSetInput } from '../../engine/messages';
 import type { FrameTimings } from '../../engine/pipeline';
 import type { Color } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
+import { backgroundInstanceCount } from '../../core/instances/build';
 import { useAppStore, useUiState } from '../store/appStore';
 import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
@@ -117,6 +118,9 @@ export const ViewportArea: React.FC = () => {
   const crop = useDocumentSlice((project) => project.source.crop);
   const canvasWidth = useDocumentSlice((project) => project.canvas.width);
   const canvasHeight = useDocumentSlice((project) => project.canvas.height);
+  // The first layer's inner blend (§4.8), and whether instance 0 is the background.
+  const innerBlend = useDocumentSlice((project) => project.layers[0]?.innerBlend ?? 'normal');
+  const backgroundCount = useDocumentSlice((project) => backgroundInstanceCount(project));
 
   const source = useUiState((state) => state.source);
   const cropEditing = useUiState((state) => state.cropEditing);
@@ -192,6 +196,8 @@ export const ViewportArea: React.FC = () => {
         preview={overlay !== null}
         glyphAtlas={glyphs.atlas}
         imageSet={imageData}
+        innerBlend={innerBlend}
+        backgroundCount={overlay ? 0 : backgroundCount}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}
         background={SURROUND}

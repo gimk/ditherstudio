@@ -544,6 +544,9 @@ function computeCall(
     case 'gradient':
       return computeGradient(expr, ctx, cache);
 
+    case 'palette':
+      return computePalette(expr, ctx, cache);
+
     case 'brightnessOf': {
       const input = evaluateNode(arg(0), ctx, cache);
       return isColorField(input) ? brightnessOf(input) : input.slice();
@@ -721,6 +724,58 @@ function computeGradient(
     out.r[i] = lo.color.r + (hi.color.r - lo.color.r) * t;
     out.g[i] = lo.color.g + (hi.color.g - lo.color.g) * t;
     out.b[i] = lo.color.b + (hi.color.b - lo.color.b) * t;
+  }
+  return out;
+}
+
+/** `params.colors` of a palette, in order. Entries that are not colours are skipped. */
+function readPaletteColors(params: Record<string, unknown> | undefined): Color[] {
+  const raw = params?.colors;
+  if (!Array.isArray(raw)) return [];
+  const colors: Color[] = [];
+  for (const item of raw) {
+    const color = item as Partial<Color> | null;
+    if (!color || typeof color !== 'object') continue;
+    colors.push({
+      r: typeof color.r === 'number' ? color.r : 0,
+      g: typeof color.g === 'number' ? color.g : 0,
+      b: typeof color.b === 'number' ? color.b : 0,
+      a: typeof color.a === 'number' ? color.a : 1,
+    });
+  }
+  return colors;
+}
+
+/**
+ * `palette(X, colors)`: the value picks one colour from the list, with no blending.
+ * 0 gives the first colour, 1 the last, and the range is cut into `n` equal bands
+ * (colours[min(n − 1, floor(x · n))]). Values outside 0–1 are clamped first.
+ */
+function computePalette(
+  expr: Extract<Expr, { op: 'call' }>,
+  ctx: EvalContext,
+  cache: EvalCache,
+): FieldColor {
+  const colors = readPaletteColors(expr.params);
+  if (colors.length < 2) throw new Error('palette needs at least two colours');
+  const source = expr.args[0];
+  if (!source) throw new Error('function palette is missing argument 1');
+  const x = asNumbers(evaluateNode(source, ctx, cache));
+  const n = ctx.count;
+  const last = colors.length - 1;
+  const out: FieldColor = {
+    r: new Float32Array(n),
+    g: new Float32Array(n),
+    b: new Float32Array(n),
+  };
+  for (let i = 0; i < n; i += 1) {
+    const v = x[i];
+    // `!(v > 0)` also catches NaN, which reads as 0.
+    const band = !(v > 0) ? 0 : v >= 1 ? last : Math.min(last, Math.floor(v * colors.length));
+    const picked = colors[band];
+    out.r[i] = picked.r;
+    out.g[i] = picked.g;
+    out.b[i] = picked.b;
   }
   return out;
 }

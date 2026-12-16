@@ -81,7 +81,7 @@ export function paramText(value: ParamValue, knobs: readonly Knob[]): string {
 export interface SummarySegment {
   text: string;
   disabled?: boolean;
-  /** For a gradient output: the two end colours, drawn as swatches. */
+  /** For a gradient or palette output: the first and last colours, drawn as swatches. */
   colors?: [Color, Color];
 }
 
@@ -137,6 +137,9 @@ export function chainSummary(chain: Chain, names: NameLookup, unit = ''): Summar
     if (stops.length >= 2) {
       out.push({ text: 'gradient', colors: [stops[0].color, stops[stops.length - 1].color] });
     }
+  } else if (chain.output.kind === 'palette') {
+    const colors = chain.output.colors;
+    out.push({ text: `palette ${colors.length}`, colors: [colors[0], colors[colors.length - 1]] });
   }
   return out;
 }
@@ -266,7 +269,10 @@ export function changeSource(
   if (target === 'color') {
     const wantsDirect = sourceIsColor(source);
     if (wantsDirect && chain.output.kind !== 'direct') return { ...next, output: fresh };
-    if (!wantsDirect && chain.output.kind !== 'gradient') return { ...next, output: fresh };
+    // A number source keeps a gradient or a palette: only the kind of colour output may change.
+    if (!wantsDirect && chain.output.kind !== 'gradient' && chain.output.kind !== 'palette') {
+      return { ...next, output: fresh };
+    }
     return next;
   }
   if (chain.output.kind !== 'range') return { ...next, output: fresh };

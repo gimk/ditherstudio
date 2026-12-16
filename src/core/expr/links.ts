@@ -178,6 +178,10 @@ export function defaultRange(
   }
   if (prop === 'rotation') return { lo: 0, hi: 360 };
   if (prop === 'opacity') return { lo: 0, hi: 1 };
+  // Counts and widths in their own units: a 0–1 range would give a star 3 points
+  // and a stroke a fraction of a pixel.
+  if (prop === 'points' || prop === 'sides') return { lo: 3, hi: 12 };
+  if (prop === 'strokeWidth') return { lo: 0, hi: 4 };
   return { lo: 0, hi: 1 };
 }
 

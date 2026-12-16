@@ -327,10 +327,10 @@ describe('Engine.inspect', () => {
     const answer = engine.inspect({
       requestId: 2,
       layerIndex: 0,
-      exprs: [{ op: 'call', fn: 'palette', args: [{ op: 'channel', id: 'color' }] }, num(0.25)],
+      exprs: [{ op: 'call', fn: 'hueOf', args: [{ op: 'channel', id: 'color' }] }, num(0.25)],
       heatmapIndex: 0,
     });
-    expect(answer.result.errors[0]).toBe('This step is not built yet (palette).');
+    expect(answer.result.errors[0]).toBe('This step is not built yet (hueOf).');
     expect(answer.result.summaries[0]).toBeNull();
     expect(answer.result.errors[1]).toBeNull();
     expect(answer.result.summaries[1]?.min).toBeCloseTo(0.25, 6);

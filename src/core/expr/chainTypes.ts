@@ -24,6 +24,7 @@
  *             where X is the chain so far and Y is the step's `other` chain.
  *   output    range    → call map [X, 0, 1, lo, hi]  (the LAST node of a number link)
  *             gradient → call gradient [X] params { stops: { pos, color }[] }
+ *             palette  → call palette [X] params { colors: Color[] }   (2..32 colours)
  *             direct   → nothing (X itself)
  *
  * Any numeric step parameter (params values and the Expr args above) may be a knob:
@@ -71,6 +72,8 @@ export type ChainOutput =
   | { kind: 'range'; lo: ParamValue; hi: ParamValue }
   /** Color property from a number: gradient(X, stops). */
   | { kind: 'gradient'; stops: { pos: number; color: Color }[] }
+  /** Color property from a number, stepped: palette(X, colors). No blending. */
+  | { kind: 'palette'; colors: Color[] }
   /** No output mapping: color ← color, a derived channel body, a sub-chain. */
   | { kind: 'direct' };
 

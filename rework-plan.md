@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **in progress — Phases 0–4 done, Phase 5 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **in progress — Phases 0–5 done, Phase 5b next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -825,9 +825,10 @@ renderer regressions.
 | 1 — Pipeline end to end, shape content | done | `0cf240f` |
 | 2 — Glyph content, dither and steps, Adjust stage | done | `b840960` |
 | 3 — Link editor: chains, knobs, formulas | done | `717427a` |
-| 4 — Image-set content, color matching | done | (this commit) |
-| 5 — More grid presets, overlap, draw order | next | |
-| 5b, 6, 7 | not started | |
+| 4 — Image-set content, color matching | done | `2bc0fca` |
+| 5 — More grid presets, overlap, draw order | done | (this commit) |
+| 5b — UI pass | next | |
+| 6, 7 | not started | |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
 Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
@@ -835,6 +836,11 @@ Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
 Checks at the end of Phase 4: `tsc -b` clean, `vite build` OK, 586 Vitest tests pass.
 Visual checks in the built-in browser with 150 synthetic tiles: match, fill, fit, dither,
 by choice, and reload from the asset store. The work was split over parallel subagents.
+
+Checks at the end of Phase 5: `tsc -b` clean, `vite build` OK, 673 Vitest tests pass.
+Visual checks in the built-in browser: the five new recipes, triangle seams, the grid
+and shape drop-downs, the Draw section, and a Game Boy palette link. Four parallel
+subagents built grids, shapes, draw order and colour links.
 
 **Decisions made during the work (differ from or add to the design above):**
 
@@ -873,6 +879,31 @@ by choice, and reload from the asset store. The work was split over parallel sub
 - Tint: `color` is the tint colour. `tintAmount` mixes the image towards it. 0 = image
   only. 1 = flat colour.
 
+- Grids: `brick` shifts odd rows by `shift × cell width`. `diamond` is a staggered
+  lattice with a rhombus footprint. `triangle` cells are `2w × √3w` boxes; a down
+  triangle is the up polygon turned by π, so one footprint serves both. `radial` cells
+  are `ring width × arc length` rectangles turned to face out (an approximation of the
+  wedge). With growing sectors, ring r has `round(sectors·(r+½)/(rings−½))` cells, so the
+  outer ring has exactly `sectors`; `2π × rings` keeps cells about square.
+  `scatter` is Bridson Poisson-disk sampling, seeded, with spacing
+  `d = width / (10 + 190·density)`, an octagon footprint, and rows of height d for the
+  logical raster. The plan's Voronoi footprints are not built (§4.3).
+- Shapes: ids 7–13 (rounded square, ellipse, cross, triangle, diamond, star, polygon).
+  `p1` is roundness, thickness or sides; a star packs `points + innerRadius` into p1
+  (integer part, fraction). Triangles and diamonds are dilated by half a pixel like
+  squares, so they tile with no seams.
+- Draw order: the build stage writes the records in draw order
+  (`core/instances/order.ts`, a 16-bit counting sort for `by value`, a seeded
+  Fisher–Yates for `random`). The background record stays first.
+- Inner blend: normal, multiply, screen and add use fixed-function blending on
+  premultiplied colour. The background is drawn in a separate call with normal
+  blending. `overlay` and `difference` need a read of the target and fall back to
+  normal; the UI does not offer them.
+- Colour links: gradients take 2–16 stops; `palette(x, colors: [...])` takes 2–32
+  colours and picks `colors[floor(x·n)]`, with no blending. Both have presets.
+- Recipes reset the draw order and the blend unless they set them. New recipes:
+  ENGRAVING, POINTILLISM, INK DOTS, RADIAL, TRIANGLES.
+
 **Known limits and debt:**
 
 - Performance above budget: a grid change on a rotated or hex grid at ~100k cells takes
@@ -880,10 +911,10 @@ by choice, and reload from the asset store. The work was split over parallel sub
   Levers: GPU Adjust pass (§4.2), coarse preview (§9), GPU sampling.
 - The input histogram costs ~165 ms once per new image (full working copy).
 - Not implemented yet: sampling modes gaussian / min / max (fall back to area); channels
-  detail, edge, edgeAngle, noise, cyan / magenta / yellow / black; grid presets brick,
-  diamond, triangle, radial, scatter; shapes other than square / circle / ring / line;
-  draw-order modes; layer blend modes.
-- Gradient links edit two stops only. The tone-curve card was not tested with a real
+  detail, edge, edgeAngle, noise, cyan / magenta / yellow / black; scatter Voronoi
+  footprints; the overlay and difference blend modes; layer blend modes (Phase 7).
+- Gradient stop positions are typed, not dragged. Gradients blend in sRGB, not OKLab.
+  The level-1 `readLink` reads two-stop gradients only. The tone-curve card was not tested with a real
   pointer drag.
 - The inspector needs a usability and discoverability pass (Phase 5b).
 - Matching uses one mean colour per image. The 2×2 / 3×3 colour layout of §4.6 is not
@@ -935,6 +966,8 @@ a new content type works on every grid, with every link. The looks named under
 - Remaining presets: `brick`, `diamond`, `triangle`, `radial`, `scatter`; jitter.
 - Draw order modes, inner blend modes, stroke, more shapes, gradient and palette links.
 - Recipe gallery with the looks from the table at the top.
+- **Status:** done. See §12.1. Color halftone needs layers (Phase 7) and the CMYK
+  channels; engraving uses a constant angle until the `edgeAngle` channel exists.
 
 ### Phase 5b — UI pass: usability and discoverability
 - A design pass over the whole inspector once every building block exists, so the UI

@@ -34,7 +34,7 @@ export const SHAPE_ATTRIB = {
   strokeColor: 5,
   /** p0 — shape id. */
   shape: 6,
-  /** p1 — the shape's one spare parameter (ring thickness, line thickness). */
+  /** p1 — the shape's one spare parameter (see `shapeDistance`). */
   param: 7,
   /** setIndex — atlas tile index, for glyphs only. */
   setIndex: 8,
@@ -49,6 +49,13 @@ export const SHAPE_ID = {
   glyph: 4,
   imageFill: 5,
   imageFit: 6,
+  roundedSquare: 7,
+  ellipse: 8,
+  cross: 9,
+  triangle: 10,
+  diamond: 11,
+  star: 12,
+  polygon: 13,
 } as const;
 
 export const SHAPE_UNIFORM = {
@@ -240,13 +247,114 @@ float sdGlyph(vec2 p, vec2 halfSize, float index) {
   return (stored - 0.5) * 2.0 * uRange * (side / uTilePx);
 }
 
+// p0 = 7: rounded box. p1 is the corner radius as a fraction of the half short
+// side, so 0 is a sharp square and 1 is the fullest round the box allows.
+float sdRoundBox(vec2 p, vec2 halfSize, float cornerRadius) {
+  vec2 q = abs(p) - halfSize + cornerRadius;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cornerRadius;
+}
+
+// p0 = 8: ellipse, a circle stretched to the box (the usual analytic approximation;
+// exact on the axes, close everywhere else).
+float sdEllipse(vec2 p, vec2 halfSize) {
+  vec2 ab = max(halfSize, vec2(1e-5));
+  float k0 = length(p / ab);
+  float k1 = length(p / (ab * ab));
+  return k0 * (k0 - 1.0) / max(k1, 1e-9);
+}
+
+// p0 = 9: cross, two bars across the box. p1 is the arm width as a fraction of the
+// half short side, so 1 gives back a full square.
+float sdCross(vec2 p, vec2 halfSize, float thickness) {
+  float t = clamp(thickness, 0.0, 1.0);
+  float arm = max(min(halfSize.x, halfSize.y) * t, 1e-5);
+  float horizontal = sdBox(p, vec2(halfSize.x, arm));
+  float vertical = sdBox(p, vec2(arm, halfSize.y));
+  return min(horizontal, vertical);
+}
+
+// p0 = 10: isosceles triangle, apex up, base on the bottom edge of the box.
+// Inigo Quilez's construction, mapped to y-down: the apex is at local y = 0 of the
+// mapped space and the base at y = 2 * halfSize.y.
+float sdTriangle(vec2 p, vec2 halfSize) {
+  vec2 q = vec2(halfSize.x, 2.0 * halfSize.y);
+  vec2 v = vec2(abs(p.x), p.y + halfSize.y);
+  vec2 a = v - q * clamp(dot(v, q) / dot(q, q), 0.0, 1.0);
+  vec2 b = v - q * vec2(clamp(v.x / q.x, 0.0, 1.0), 1.0);
+  float s = -sign(q.y);
+  vec2 d = min(vec2(dot(a, a), s * (v.x * q.y - v.y * q.x)), vec2(dot(b, b), s * (v.y - q.y)));
+  return -sqrt(d.x) * sign(d.y);
+}
+
+// p0 = 11: rhombus whose corners touch the midpoints of the box edges.
+// Inigo Quilez's construction, with b the half diagonals.
+float ndot2(vec2 a, vec2 b) {
+  return a.x * b.x - a.y * b.y;
+}
+
+float sdRhombus(vec2 p, vec2 b) {
+  vec2 q = abs(p);
+  float h = clamp(ndot2(b - 2.0 * q, b) / max(dot(b, b), 1e-9), -1.0, 1.0);
+  float d = length(q - 0.5 * b * vec2(1.0 - h, 1.0 + h));
+  return d * sign(q.x * b.y + q.y * b.x - b.x * b.y);
+}
+
+// p0 = 12: star with n points (p1 integer part, 3–12) and inner radius ratio
+// (p1 fraction, 0.05–0.95). The outer vertices sit on the radius. Folding the angle
+// into one sector puts the boundary on a single segment, from the outer vertex
+// at angle 0 to the inner vertex at half a sector; the star is the origin side.
+float sdStar(vec2 p, float radius, float param) {
+  float n = clamp(floor(param), 3.0, 12.0);
+  float ratio = clamp(fract(param), 0.05, 0.95);
+  float sector = 6.28318530718 / n;
+  float halfSector = 0.5 * sector;
+  if (length(p) < 1e-6) return -radius * ratio * cos(halfSector);
+
+  float a = mod(atan(p.y, p.x), sector);
+  a = min(a, sector - a);
+  vec2 q = length(p) * vec2(cos(a), sin(a));
+
+  vec2 A = vec2(radius, 0.0);
+  vec2 B = radius * ratio * vec2(cos(halfSector), sin(halfSector));
+  vec2 e = B - A;
+  float t = clamp(dot(q - A, e) / dot(e, e), 0.0, 1.0);
+  float d = length(q - A - e * t);
+
+  // The edge normal points away from the origin: A is on the line, so the sign of
+  // dot(normal, A) says which side the origin is on.
+  vec2 normal = normalize(vec2(e.y, -e.x));
+  if (dot(normal, A) < 0.0) normal = -normal;
+  return dot(q - A, normal) < 0.0 ? -d : d;
+}
+
+// p0 = 13: regular polygon with n sides (p1, 3–12) inscribed in the box, with the
+// vertices on the radius. The nearest edge of a point in one sector is the edge whose
+// normal is at half a sector, so the distance is one projection.
+float sdPolygon(vec2 p, float radius, float param) {
+  float n = clamp(floor(param + 0.5), 3.0, 12.0);
+  float sector = 6.28318530718 / n;
+  float halfSector = 0.5 * sector;
+  float a = mod(atan(p.y, p.x), sector);
+  a = min(a, sector - a);
+  vec2 q = length(p) * vec2(cos(a), sin(a));
+  return dot(q, vec2(cos(halfSector), sin(halfSector))) - radius * cos(halfSector);
+}
+
 // The signed distance of the instance's shape at p, in output units.
+// The radius is half the short side: the circle, ring, star and polygon size.
 float shapeDistance(vec2 p, vec2 halfSize, float shape, float param) {
   float radius = min(halfSize.x, halfSize.y);
   if (shape < 0.5) return sdBox(p, halfSize);
   if (shape < 1.5) return sdCircle(p, radius);
   if (shape < 2.5) return sdRing(p, radius, param);
   if (shape < 3.5) return sdLine(p, halfSize, param);
+  if (shape > 6.5 && shape < 7.5) return sdRoundBox(p, halfSize, clamp(param, 0.0, 1.0) * radius);
+  if (shape > 7.5 && shape < 8.5) return sdEllipse(p, halfSize);
+  if (shape > 8.5 && shape < 9.5) return sdCross(p, halfSize, param);
+  if (shape > 9.5 && shape < 10.5) return sdTriangle(p, halfSize);
+  if (shape > 10.5 && shape < 11.5) return sdRhombus(p, halfSize);
+  if (shape > 11.5 && shape < 12.5) return sdStar(p, radius, param);
+  if (shape > 12.5 && shape < 13.5) return sdPolygon(p, radius, param);
   // An id the shader does not know: a square rather than nothing at all.
   return sdBox(p, halfSize);
 }
@@ -305,7 +413,8 @@ void main() {
     fillAlpha = vColor.a * texel.a;
   } else {
     d = shapeDistance(vLocal, vHalfSize, vShape, vParam);
-    if (vShape < 0.5) {
+    // Triangles (10) and diamonds (11) tile their own grids the same way.
+    if (vShape < 0.5 || abs(vShape - 10.0) < 0.5 || abs(vShape - 11.0) < 0.5) {
       // Squares grow by half a screen pixel on each side. Size-1 cells in a grid
       // abut exactly, and an undilated edge leaves each of the two neighbours
       // covering the shared pixel halfway, which composites to a dark seam.

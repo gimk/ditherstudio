@@ -25,6 +25,7 @@ import type {
   Step,
 } from './chainTypes';
 import { BLACK, WHITE, defaultRange } from './links';
+import { PALETTE_MAX, PALETTE_MIN } from './colorLists';
 
 /* -------------------------------------------------------------------------- */
 /* Ids                                                                        */
@@ -140,6 +141,18 @@ function readStops(value: unknown): { pos: number; color: Color }[] | null {
   return stops;
 }
 
+/** `params.colors` of a palette as colours, or null when it is not a usable palette. */
+function readColors(value: unknown): Color[] | null {
+  if (!Array.isArray(value) || value.length < PALETTE_MIN || value.length > PALETTE_MAX) return null;
+  const colors: Color[] = [];
+  for (const raw of value) {
+    const color = readColor(raw);
+    if (!color) return null;
+    colors.push(color);
+  }
+  return colors;
+}
+
 /** `params.points` as curve control points, or null. */
 function readPoints(value: unknown): [number, number][] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
@@ -160,10 +173,11 @@ function readPoints(value: unknown): [number, number][] | null {
 /**
  * The output mapping at the outside of a link, and the expression under it.
  *
- * Only the two shapes of §6 count: `map(X, 0, 1, lo, hi)` for a number property and
- * `gradient(X, stops)` for a colour one. A disabled call is not an output — it
- * passes its input through, so reading it as a mapping would lose the flag — and
- * it is read as an ordinary step instead (a `remap`) or as a custom formula.
+ * Only the output shapes of §6 count: `map(X, 0, 1, lo, hi)` for a number property,
+ * and `gradient(X, stops)` or `palette(X, colors)` for a colour one. A disabled call
+ * is not an output — it passes its input through, so reading it as a mapping would
+ * lose the flag — and it is read as an ordinary step instead (a `remap`) or as a
+ * custom formula.
  */
 function readOutput(expr: Expr): { output: ChainOutput; inner: Expr } | null {
   if (expr.op !== 'call' || isDisabled(expr)) return null;
@@ -183,6 +197,12 @@ function readOutput(expr: Expr): { output: ChainOutput; inner: Expr } | null {
     const stops = readStops(params.stops);
     if (!stops) return null;
     return { output: { kind: 'gradient', stops }, inner: expr.args[0] };
+  }
+
+  if (expr.fn === 'palette' && expr.args.length === 1) {
+    const colors = readColors(params.colors);
+    if (!colors) return null;
+    return { output: { kind: 'palette', colors }, inner: expr.args[0] };
   }
 
   return null;
@@ -518,6 +538,13 @@ function outputExpr(output: ChainOutput, inner: Expr): Expr {
         fn: 'gradient',
         args: [inner],
         params: { stops: output.stops.map((stop) => ({ pos: stop.pos, color: { ...stop.color } })) },
+      };
+    case 'palette':
+      return {
+        op: 'call',
+        fn: 'palette',
+        args: [inner],
+        params: { colors: output.colors.map((color) => ({ ...color })) },
       };
     case 'direct':
       return inner;

@@ -45,11 +45,18 @@ import { splitGlyphs } from '../../render/atlas/segment';
 import { ChoiceRow, Hint, RowShell, SliderRow, type ChoiceOption } from './controlKit';
 import { useLayer, useUpdateLayer } from './layerEdit';
 
-const SHAPES: { value: ShapeKind; label: string; title: string }[] = [
+const SHAPES: ChoiceOption<ShapeKind>[] = [
   { value: 'square', label: 'SQUARE', title: 'Filled square: pixelate and mosaic' },
+  { value: 'roundedSquare', label: 'ROUNDED', title: 'Square with rounded corners' },
   { value: 'circle', label: 'CIRCLE', title: 'The halftone dot' },
-  { value: 'ring', label: 'RING', title: 'Outlined dot' },
+  { value: 'ellipse', label: 'ELLIPSE', title: 'Oval that fills the cell' },
+  { value: 'ring', label: 'RING', title: 'Outlined dot: a hollow circle' },
   { value: 'line', label: 'LINE', title: 'A stroke across the cell: engraving' },
+  { value: 'cross', label: 'CROSS', title: 'Two bars crossing in the middle' },
+  { value: 'triangle', label: 'TRIANGLE', title: 'Triangle pointing up' },
+  { value: 'diamond', label: 'DIAMOND', title: 'Diamond: a square turned on its corner' },
+  { value: 'star', label: 'STAR', title: 'Star with a set number of points' },
+  { value: 'polygon', label: 'POLYGON', title: 'Regular polygon with a set number of sides' },
 ];
 
 type ContentKind = 'shape' | 'glyphs' | 'images';
@@ -614,14 +621,26 @@ export const ContentSection: React.FC = () => {
 
       {kind === 'shape' && (
         <>
-          <ChoiceRow
-            label="Shape"
-            value={shapeShown && shape ? shape : 'square'}
-            options={SHAPES}
-            onChange={(next) =>
-              update((current) => ({ ...current, content: { type: 'shape', shape: next } }))
-            }
-          />
+          {/* Eleven shapes do not fit a segmented row in the inspector width, so a select. */}
+          <RowShell label="Shape">
+            <select
+              className="rework-select"
+              value={shapeShown && shape ? shape : 'square'}
+              title={SHAPES.find((option) => option.value === (shapeShown && shape ? shape : 'square'))?.title}
+              onChange={(event) =>
+                update((current) => ({
+                  ...current,
+                  content: { type: 'shape', shape: event.target.value as ShapeKind },
+                }))
+              }
+            >
+              {SHAPES.map((option) => (
+                <option key={option.value} value={option.value} title={option.title}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </RowShell>
           {content.type !== 'shape' && (
             <Hint tone="warn">
               This file draws “{content.type}” content, which this build does not edit yet. Picking

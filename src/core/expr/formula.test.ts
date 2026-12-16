@@ -130,6 +130,16 @@ const EXACT: Expr[] = [
       { pos: 1, color: WHITE },
     ],
   }),
+  call('gradient', [channel('brightness')], {
+    stops: [
+      { pos: 1, color: WHITE },
+      { pos: 0.25, color: { r: 0, g: 1, b: 0, a: 1 } },
+      { pos: 0.5, color: { r: 1, g: 0, b: 0, a: 1 } },
+      { pos: 0, color: BLACK },
+    ],
+  }),
+  call('palette', [channel('brightness')], { colors: [BLACK, { r: 1, g: 0, b: 0, a: 1 }, WHITE] }),
+  call('palette', [channel('brightness')], { colors: [BLACK, WHITE] }),
 
   // Disabled steps keep their settings.
   off(call('invert', [channel('brightness')])),
@@ -204,6 +214,12 @@ describe('printFormula → parseFormula → printFormula', () => {
     expect(
       print(call('gradient', [channel('brightness')], { stops: [{ pos: 0, color: BLACK }, { pos: 1, color: WHITE }] })),
     ).toBe('gradient(brightness, stops: [#000000 0, #ffffff 1])');
+    expect(
+      print(call('palette', [channel('brightness')], { colors: [BLACK, { r: 1, g: 0, b: 0, a: 1 }, WHITE] })),
+    ).toBe('palette(brightness, colors: [#000000, #ff0000, #ffffff])');
+    expect(parse('palette(brightness, colors: [#000000, #ffffff])')).toEqual(
+      call('palette', [channel('brightness')], { colors: [BLACK, WHITE] }),
+    );
     expect(print(off(call('invert', [channel('brightness')])))).toBe('invert:off(brightness)');
     expect(
       print({ op: 'binary', operator: '*', disabled: true, a: channel('brightness'), b: channel('saturation') }),
@@ -404,6 +420,34 @@ describe('checkFormula', () => {
     expect(messages(call('steps', [channel('brightness')], { n: 'four' }), 'number')).toEqual([
       '*Steps* needs a number for *n*.',
     ]);
+  });
+
+  it('checks palette and gradient colour lists', () => {
+    const red: Color = { r: 1, g: 0, b: 0, a: 1 };
+    expect(messages(call('palette', [channel('brightness')], { colors: [BLACK, WHITE] }), 'color')).toEqual([]);
+    expect(messages(call('palette', [channel('brightness')], { colors: [BLACK] }), 'color')).toEqual([
+      '*Palette* needs at least 2 colours.',
+    ]);
+    expect(messages(call('palette', [channel('brightness')], { colors: [] }), 'color')).toEqual([
+      '*Palette* needs *colors* like [#000000, #ffffff].',
+    ]);
+    expect(messages(call('palette', [channel('brightness')]), 'color')).toEqual([
+      '*Palette* needs *colors*. Add colors: … inside the brackets.',
+    ]);
+    expect(
+      messages(call('palette', [channel('brightness')], { colors: Array.from({ length: 33 }, () => red) }), 'color'),
+    ).toEqual(['*Palette* takes at most 32 colours.']);
+    expect(messages(call('palette', [channel('brightness'), num(1)], { colors: [BLACK, WHITE] }), 'color')).toEqual([
+      '*Palette* takes 1 value, it got 2.',
+    ]);
+    expect(
+      messages(
+        call('gradient', [channel('brightness')], {
+          stops: Array.from({ length: 17 }, (_, i) => ({ pos: i / 16, color: BLACK })),
+        }),
+        'color',
+      ),
+    ).toEqual(['*Gradient* takes at most 16 stops.']);
   });
 
   it('suggests a dither algorithm name', () => {

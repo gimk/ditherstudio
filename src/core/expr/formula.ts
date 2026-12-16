@@ -44,6 +44,7 @@
 
 import type { ChannelId, Color, DerivedChannel, Expr, FunctionId, Knob } from '../document/types';
 import { ALL_CHANNEL_IDS, ALL_FUNCTION_IDS } from '../document/types';
+import { GRADIENT_MAX, PALETTE_MAX, PALETTE_MIN } from './colorLists';
 import { DITHER_ALGORITHMS } from '../dither/ditherAlgorithms';
 
 /* -------------------------------------------------------------------------- */
@@ -105,7 +106,7 @@ const FUNCTION_LABELS: Record<FunctionId, string> = {
   random: 'Randomness',
   noise: 'Noise',
   gradient: 'Gradient',
-  palette: 'Snap to palette',
+  palette: 'Palette',
   rgb: 'Colour from red, green, blue',
   hsl: 'Colour from hue, saturation, lightness',
   brightnessOf: 'Brightness of',
@@ -220,6 +221,10 @@ function printParamValue(value: unknown, names: NameContext): string {
     }
     if (isNumber(value.pos) && isObj(value.color)) {
       return `${colorToHex(value.color as unknown as Color)} ${formatNumber(value.pos)}`;
+    }
+    // A colour on its own, as in a palette's list: `#rrggbb`.
+    if (isNumber(value.r) && isNumber(value.g) && isNumber(value.b)) {
+      return colorToHex(value as unknown as Color);
     }
     const entries = Object.keys(value).map(
       (key) => `${key}: ${printParamValue(value[key], names)}`,
@@ -1129,13 +1134,25 @@ function checkCall(call: Extract<Expr, { op: 'call' }>, names: NameContext, out:
       requireParam('stops');
       if ('stops' in params && !isStops(params.stops)) {
         out.push(errorAt('*Gradient* needs *stops* like [#000000 0, #ffffff 1].'));
+      } else if (Array.isArray(params.stops) && params.stops.length > GRADIENT_MAX) {
+        out.push(errorAt(`*Gradient* takes at most ${GRADIENT_MAX} stops.`));
       }
       return 'color';
 
     case 'palette':
-      expectArgs(1, 2);
-      requireColor(0);
-      unknownParams([]);
+      expectArgs(1, 1);
+      allNumbers(1);
+      unknownParams(['colors']);
+      requireParam('colors');
+      if ('colors' in params) {
+        if (!isColorList(params.colors)) {
+          out.push(errorAt('*Palette* needs *colors* like [#000000, #ffffff].'));
+        } else if (params.colors.length < PALETTE_MIN) {
+          out.push(errorAt(`*Palette* needs at least ${PALETTE_MIN} colours.`));
+        } else if (params.colors.length > PALETTE_MAX) {
+          out.push(errorAt(`*Palette* takes at most ${PALETTE_MAX} colours.`));
+        }
+      }
       return 'color';
 
     case 'rgb':
@@ -1170,6 +1187,15 @@ function isPoints(value: unknown): boolean {
     Array.isArray(value) &&
     value.length > 0 &&
     value.every((point) => Array.isArray(point) && point.length === 2 && point.every(isNumber))
+  );
+}
+
+/** A list of colours, at least one; the count limits are checked by the caller. */
+function isColorList(value: unknown): value is unknown[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.every((item) => isObj(item) && isNumber(item.r) && isNumber(item.g) && isNumber(item.b))
   );
 }
 
@@ -1365,6 +1391,7 @@ function paramCompletions(name: string): Completion[] {
     contrast: ['amount'],
     gamma: ['g'],
     gradient: ['stops'],
+    palette: ['colors'],
   };
   const found = keys[name] ?? [];
   return found.map((key) => ({

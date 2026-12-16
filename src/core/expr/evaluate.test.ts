@@ -279,6 +279,95 @@ describe('evaluate', () => {
     expect(Array.from(three.r)).toEqual(floats([0, 0.5, 1]));
   });
 
+  it('evaluates a multi-stop gradient at, between and beyond its stops', () => {
+    const values = [0, 0.125, 0.25, 0.5, 0.75, 1];
+    const { ctx } = context({ brightness: Float32Array.from(values) }, values.length);
+    const green: Color = { r: 0, g: 1, b: 0, a: 1 };
+    const red: Color = { r: 1, g: 0, b: 0, a: 1 };
+    const stops = [
+      { pos: 0, color: BLACK },
+      { pos: 0.25, color: green },
+      { pos: 0.5, color: red },
+      { pos: 1, color: WHITE },
+    ];
+    const sorted = evaluate({ op: 'call', fn: 'gradient', args: [channel('brightness')], params: { stops } }, ctx) as FieldColor;
+    expect(Array.from(sorted.r)).toEqual(floats([0, 0, 0, 1, 1, 1]));
+    expect(Array.from(sorted.g)).toEqual(floats([0, 0.5, 1, 0, 0.5, 1]));
+    expect(Array.from(sorted.b)).toEqual(floats([0, 0, 0, 0, 0.5, 1]));
+
+    // The same stops in reverse order give the same field.
+    const reversed = evaluate(
+      { op: 'call', fn: 'gradient', args: [channel('brightness')], params: { stops: [...stops].reverse() } },
+      ctx,
+    ) as FieldColor;
+    expect(Array.from(reversed.g)).toEqual(Array.from(sorted.g));
+    expect(Array.from(reversed.r)).toEqual(Array.from(sorted.r));
+  });
+
+  it('evaluates a gradient with the maximum of 16 stops as the identity on grey', () => {
+    const values = [0, 0.5, 1];
+    const { ctx } = context({ brightness: Float32Array.from(values) }, values.length);
+    const stops = Array.from({ length: 16 }, (_, i) => {
+      const grey = i / 15;
+      return { pos: grey, color: { r: grey, g: grey, b: grey, a: 1 } };
+    });
+    const field = evaluate({ op: 'call', fn: 'gradient', args: [channel('brightness')], params: { stops } }, ctx) as FieldColor;
+    values.forEach((value, i) => {
+      expect(field.r[i]).toBeCloseTo(value, 5);
+      expect(field.g[i]).toBeCloseTo(value, 5);
+      expect(field.b[i]).toBeCloseTo(value, 5);
+    });
+  });
+
+  it('picks one colour per band of a palette, with no blending', () => {
+    const red: Color = { r: 1, g: 0, b: 0, a: 1 };
+    const green: Color = { r: 0, g: 1, b: 0, a: 1 };
+    const blue: Color = { r: 0, g: 0, b: 1, a: 1 };
+    const values = [0, 0.2, 0.5, 0.67, 1];
+    const { ctx } = context({ brightness: Float32Array.from(values) }, values.length);
+    const field = evaluate(
+      { op: 'call', fn: 'palette', args: [channel('brightness')], params: { colors: [red, green, blue] } },
+      ctx,
+    ) as FieldColor;
+    // Three bands: [0, 1/3) red, [1/3, 2/3) green, [2/3, 1] blue.
+    expect(Array.from(field.r)).toEqual([1, 1, 0, 0, 0]);
+    expect(Array.from(field.g)).toEqual([0, 0, 1, 0, 0]);
+    expect(Array.from(field.b)).toEqual([0, 0, 0, 1, 1]);
+  });
+
+  it('steps exactly on the band edges, and first and last colours at 0 and 1', () => {
+    const colors: Color[] = [
+      { r: 0.1, g: 0.1, b: 0.1, a: 1 },
+      { r: 0.4, g: 0.4, b: 0.4, a: 1 },
+      { r: 0.7, g: 0.7, b: 0.7, a: 1 },
+      { r: 1, g: 1, b: 1, a: 1 },
+    ];
+    const values = [0, 0.25, 0.5, 0.75, 1];
+    const { ctx } = context({ brightness: Float32Array.from(values) }, values.length);
+    const field = evaluate(
+      { op: 'call', fn: 'palette', args: [channel('brightness')], params: { colors } },
+      ctx,
+    ) as FieldColor;
+    // 0.25 starts band 1, 0.5 band 2, 0.75 band 3; 1 stays on the last colour.
+    expect(Array.from(field.r)).toEqual(floats([0.1, 0.4, 0.7, 1, 1]));
+  });
+
+  it('clamps palette inputs outside 0–1, and gives the first and last colours at the ends', () => {
+    const { ctx } = context({ brightness: Float32Array.from([-1, 0, 1, 2]) }, 4);
+    const field = evaluate(
+      { op: 'call', fn: 'palette', args: [channel('brightness')], params: { colors: [BLACK, WHITE] } },
+      ctx,
+    ) as FieldColor;
+    expect(Array.from(field.r)).toEqual([0, 0, 1, 1]);
+  });
+
+  it('refuses a palette with fewer than two colours', () => {
+    const { ctx } = context({ brightness: brightness() });
+    expect(() =>
+      evaluate({ op: 'call', fn: 'palette', args: [channel('brightness')], params: { colors: [WHITE] } }, ctx),
+    ).toThrow('palette needs at least two colours');
+  });
+
   it('converts a colour to a number with its lightness (§4.7)', () => {
     const { ctx } = context({});
     const field = evaluate(
@@ -332,8 +421,8 @@ describe('evaluate', () => {
 
   it('names what it cannot do yet', () => {
     const { ctx } = context({ brightness: brightness() });
-    expect(() => evaluate({ op: 'call', fn: 'palette', args: [channel('color')] }, ctx)).toThrow(
-      'function palette is not available yet',
+    expect(() => evaluate({ op: 'call', fn: 'hueOf', args: [channel('color')] }, ctx)).toThrow(
+      'function hueOf is not available yet',
     );
   });
 

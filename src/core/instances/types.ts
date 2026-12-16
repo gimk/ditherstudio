@@ -74,8 +74,16 @@ export const INSTANCE_BYTE_STRIDE = INSTANCE_STRIDE * 4;
  * | 4  | glyph  | unused; the atlas tile is `setIndex`         |
  * | 5  | image, fill | tint amount 0–1; the layer is `setIndex` |
  * | 6  | image, fit  | tint amount 0–1; the layer is `setIndex` |
+ * | 7  | rounded square | roundness 0–1: corner radius as a fraction of half the short side |
+ * | 8  | ellipse | unused: a circle stretched to the box   |
+ * | 9  | cross  | arm thickness 0–1, a fraction of the half short side |
+ * | 10 | triangle | unused: isosceles, apex up, fills the box |
+ * | 11 | diamond | unused: rhombus through the edge midpoints |
+ * | 12 | star   | integer part: points 3–12; fraction: inner radius ratio 0.05–0.95 |
+ * | 13 | polygon | sides 3–12: regular polygon inscribed in the box |
  *
  * `fill` crops the image to the cell; `fit` shows all of it inside the cell.
+ * The mapping from a content shape to these ids and parameters is in `shapes.ts`.
  */
 export const SHAPE_SQUARE = 0;
 export const SHAPE_CIRCLE = 1;
@@ -84,12 +92,26 @@ export const SHAPE_LINE = 3;
 export const SHAPE_GLYPH = 4;
 export const SHAPE_IMAGE_FILL = 5;
 export const SHAPE_IMAGE_FIT = 6;
+export const SHAPE_ROUNDED_SQUARE = 7;
+export const SHAPE_ELLIPSE = 8;
+export const SHAPE_CROSS = 9;
+export const SHAPE_TRIANGLE = 10;
+export const SHAPE_DIAMOND = 11;
+export const SHAPE_STAR = 12;
+export const SHAPE_POLYGON = 13;
 
 export type ShapeId =
   | typeof SHAPE_SQUARE
   | typeof SHAPE_CIRCLE
   | typeof SHAPE_RING
-  | typeof SHAPE_LINE;
+  | typeof SHAPE_LINE
+  | typeof SHAPE_ROUNDED_SQUARE
+  | typeof SHAPE_ELLIPSE
+  | typeof SHAPE_CROSS
+  | typeof SHAPE_TRIANGLE
+  | typeof SHAPE_DIAMOND
+  | typeof SHAPE_STAR
+  | typeof SHAPE_POLYGON;
 
 export interface InstanceBuffer {
   /** Number of valid instances. */

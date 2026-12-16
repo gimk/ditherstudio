@@ -353,6 +353,39 @@ describe('Level 1 links read as chains and convert back byte-identically', () =>
     expect(chain.output).toEqual({ kind: 'range', lo: 0, hi: 1.2 });
   });
 
+  it('round-trips a palette output exactly, with steps in front of it', () => {
+    const colors: Color[] = [
+      { r: 1, g: 0, b: 0, a: 1 },
+      { r: 0, g: 1, b: 0, a: 1 },
+      BLACK,
+      WHITE,
+    ];
+    const chain: Chain = {
+      source: { kind: 'channel', id: 'brightness' },
+      steps: [step({ kind: 'steps', n: 4 })],
+      output: { kind: 'palette', colors },
+    };
+    const expr = fromChain(chain);
+    expect(expr).toMatchObject({
+      op: 'call',
+      fn: 'palette',
+      params: { colors },
+    });
+    const back = asChain(toChain(expr));
+    expect(back.output).toEqual({ kind: 'palette', colors });
+    expect(fromChain(back)).toEqual(expr);
+  });
+
+  it('reads a palette with fewer than two colours as a custom formula', () => {
+    const expr: Expr = {
+      op: 'call',
+      fn: 'palette',
+      args: [{ op: 'channel', id: 'brightness' }],
+      params: { colors: [WHITE] },
+    };
+    expect(isCustomLink(toChain(expr))).toBe(true);
+  });
+
   it('reads a gradient link as a gradient output, and a colour link as direct', () => {
     const gradient = asChain(toChain(makeLink('color', 'brightness')));
     expect(gradient.output).toEqual({ kind: 'gradient', stops: [{ pos: 0, color: BLACK }, { pos: 1, color: WHITE }] });

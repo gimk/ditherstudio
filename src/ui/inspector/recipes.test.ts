@@ -9,7 +9,7 @@ import { makeImageContent } from '../../core/content/imageSet';
 import { RECIPES, findRecipe } from './recipes';
 
 describe('recipes', () => {
-  it('offers the Phase 1 looks, the Phase 2 glyph looks and the Phase 4 mosaic', () => {
+  it('offers the looks of Phases 1, 2, 4 and 5', () => {
     expect(RECIPES.map((recipe) => recipe.id)).toEqual([
       'pixelate',
       'halftone',
@@ -18,6 +18,11 @@ describe('recipes', () => {
       'asciiDithered',
       'blocks',
       'mosaic',
+      'engraving',
+      'pointillism',
+      'inkDots',
+      'radial',
+      'triangles',
     ]);
     expect(findRecipe('halftone')?.label).toBe('HALFTONE');
     expect(findRecipe('ascii')?.label).toBe('ASCII');
@@ -223,5 +228,44 @@ describe('recipes', () => {
     expect(after.source).toBe(before.source);
     // Only the first layer is touched.
     expect(after.layers).toHaveLength(before.layers.length);
+  });
+  it('every recipe resets the draw order and the inner blend unless it sets them', () => {
+    const start = { ...createDefaultProject() };
+    start.layers = start.layers.map((layer) => ({
+      ...layer,
+      order: { by: 'reverse' },
+      innerBlend: 'screen',
+    }));
+    for (const recipe of RECIPES) {
+      const layer = recipe.apply(start).layers[0];
+      const expected = {
+        pointillism: { by: 'random', seed: 1 },
+      }[recipe.id as string] ?? { by: 'grid' };
+      expect(layer.order, recipe.id).toEqual(expected);
+      expect(layer.innerBlend, recipe.id).toBe(recipe.id === 'inkDots' ? 'multiply' : 'normal');
+    }
+  });
+
+  it('phase 5 looks use the new grids and shapes', () => {
+    const grid = (id: string) => findRecipe(id as never)!.apply(createDefaultProject()).layers[0];
+    expect(grid('engraving').grid.preset).toBe('brick');
+    expect(grid('engraving').content).toEqual({ type: 'shape', shape: 'line' });
+    const thickness = grid('engraving').props.thickness;
+    expect(thickness?.kind).toBe('link');
+    const link = thickness?.kind === 'link' ? readLink(thickness.expr) : null;
+    expect(link && isNumberLink(link)).toBe(true);
+    expect(grid('pointillism').grid.preset).toBe('scatter');
+    expect(grid('pointillism').content).toEqual({ type: 'shape', shape: 'ellipse' });
+    expect(grid('inkDots').grid.preset).toBe('hex');
+    expect(grid('radial').grid.preset).toBe('radial');
+    expect(grid('triangles').grid.preset).toBe('triangle');
+    expect(grid('triangles').content).toEqual({ type: 'shape', shape: 'triangle' });
+  });
+
+  it('phase 5 looks survive normalize unchanged', () => {
+    for (const id of ['engraving', 'pointillism', 'inkDots', 'radial', 'triangles']) {
+      const project = findRecipe(id as never)!.apply(createDefaultProject());
+      expect(normalizeProject(project), id).toEqual(project);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 
+import type { BlendMode } from '../../core/document/types';
 import type { InstanceBuffer } from '../../core/instances/types';
 import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
 import { Renderer, type Color, type ImageSetTextures } from '../../render/renderer';
@@ -32,6 +33,16 @@ export interface ViewportProps {
    * means no mosaic is on screen, and image instances draw nothing.
    */
   imageSet?: ImageSetTextures | null;
+  /**
+   * How the layer's instances overlap (`layer.innerBlend`, §4.8). `normal` is the
+   * plain draw. The canvas background, when there is one, is always normal.
+   */
+  innerBlend?: BlendMode;
+  /**
+   * Leading instance records that are the canvas background (0 or 1). Those are
+   * drawn with normal blending whatever `innerBlend` says.
+   */
+  backgroundCount?: number;
   /** The area around the canvas. Not the document background. */
   background?: Color;
   /** No source yet: no instances, and the hint instead. */
@@ -60,6 +71,8 @@ export const Viewport: React.FC<ViewportProps> = ({
   contentHeight,
   glyphAtlas = null,
   imageSet = null,
+  innerBlend = 'normal',
+  backgroundCount = 0,
   background = DEFAULT_BACKGROUND,
   empty = false,
   emptyHint,
@@ -215,8 +228,13 @@ export const Viewport: React.FC<ViewportProps> = ({
 
   // Instances: the engine hands a new buffer, the renderer reuses its GPU copy.
   useEffect(() => {
-    rendererRef.current?.setInstances(instances);
-  }, [instances]);
+    rendererRef.current?.setInstances(instances, backgroundCount);
+  }, [instances, backgroundCount]);
+
+  // Inner blend: how a layer's own instances overlap (see the renderer's blend).
+  useEffect(() => {
+    rendererRef.current?.setInnerBlend(innerBlend);
+  }, [innerBlend]);
 
   // Glyphs: the atlas changes only when the character set does (see useGlyphAtlas).
   useEffect(() => {

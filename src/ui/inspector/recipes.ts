@@ -36,7 +36,12 @@ export type RecipeId =
   | 'ascii'
   | 'asciiDithered'
   | 'blocks'
-  | 'mosaic';
+  | 'mosaic'
+  | 'engraving'
+  | 'pointillism'
+  | 'inkDots'
+  | 'radial'
+  | 'triangles';
 
 export interface Recipe {
   id: RecipeId;
@@ -46,9 +51,34 @@ export interface Recipe {
   apply(project: Project): Project;
 }
 
-function withLayerProps(layer: Layer, props: Partial<Record<PropertyId, PropValue>>): Layer {
-  return { ...layer, props };
+/**
+ * The layer with the recipe's props, drawn in grid order with normal blending.
+ *
+ * Order and blend are part of a look (§4.8): a recipe that does not set them resets
+ * them, so PIXELATE after INK DOTS does not keep the multiply blend. A recipe that
+ * needs another order or blend passes it in `draw`.
+ */
+function withLayerProps(
+  layer: Layer,
+  props: Partial<Record<PropertyId, PropValue>>,
+  draw: Partial<Pick<Layer, 'order' | 'innerBlend'>> = {},
+): Layer {
+  return { ...layer, props, order: { by: 'grid' }, innerBlend: 'normal', ...draw };
 }
+
+/** Replace the first layer and the background: the shape every recipe has. */
+function firstLayer(project: Project, background: Color, make: (layer: Layer) => Layer): Project {
+  return {
+    ...project,
+    canvas: { ...project.canvas, background },
+    layers: project.layers.map((layer, index) => (index === 0 ? make(layer) : layer)),
+  };
+}
+
+/** The off-white of paper, for the print looks. */
+const PAPER: Color = { r: 0.96, g: 0.94, b: 0.89, a: 1 };
+/** The near-black of printing ink, softer than pure black on paper. */
+const INK: Color = { r: 0.08, g: 0.08, b: 0.1, a: 1 };
 
 /** A glyph content from a charset preset (§4.6: presets become glyph sets). */
 function glyphContent(charsetId: string): GlyphContent {
@@ -284,6 +314,123 @@ export const RECIPES: readonly Recipe[] = [
         ),
       };
     },
+  },
+  {
+    id: 'engraving',
+    label: 'ENGRAVING',
+    description: 'Brick grid of lines, thicker where the image is dark, ink on paper',
+    apply: (project) =>
+      firstLayer(project, PAPER, (layer) =>
+        withLayerProps(
+          {
+            ...layer,
+            grid: { preset: 'brick', columns: 90, aspect: 2, shift: 0.5, ...DEFAULT_GRID_COMMON },
+            content: { type: 'shape', shape: 'line' },
+          },
+          {
+            color: constant(INK),
+            thickness: linked(setRange(makeLink('thickness', 'darkness'), 0.04, 0.9)),
+            size: constant(1),
+            opacity: constant(1),
+            rotation: constant(0),
+          },
+        ),
+      ),
+  },
+  {
+    id: 'pointillism',
+    label: 'POINTILLISM',
+    description: 'Scattered overlapping dabs in the cell colour, turned at random',
+    apply: (project) =>
+      firstLayer(project, PAPER, (layer) =>
+        withLayerProps(
+          {
+            ...layer,
+            grid: { preset: 'scatter', density: 0.55, ...DEFAULT_GRID_COMMON },
+            content: { type: 'shape', shape: 'ellipse' },
+          },
+          {
+            color: linked(makeLink('color', 'color')),
+            size: constant(1.8),
+            height: constant(0.6),
+            rotation: linked(setRange(makeLink('rotation', 'random'), 0, 360)),
+            opacity: constant(1),
+          },
+          { order: { by: 'random', seed: 1 } },
+        ),
+      ),
+  },
+  {
+    id: 'inkDots',
+    label: 'INK DOTS',
+    description: 'Large coloured dots that darken where they overlap, like wet ink',
+    apply: (project) =>
+      firstLayer(project, WHITE, (layer) =>
+        withLayerProps(
+          {
+            ...layer,
+            grid: { preset: 'hex', columns: 50, orientation: 'pointy', ...DEFAULT_GRID_COMMON },
+            content: { type: 'shape', shape: 'circle' },
+          },
+          {
+            color: linked(makeLink('color', 'color')),
+            size: linked(setRange(makeLink('size', 'darkness'), 0.4, 1.7)),
+            opacity: constant(1),
+            rotation: constant(0),
+          },
+          { innerBlend: 'multiply' },
+        ),
+      ),
+  },
+  {
+    id: 'radial',
+    label: 'RADIAL',
+    description: 'Rings of cells around the centre, more cells in the outer rings',
+    apply: (project) =>
+      firstLayer(project, BLACK, (layer) =>
+        withLayerProps(
+          {
+            ...layer,
+            grid: {
+              preset: 'radial',
+              // The outer ring has `sectors` cells: 2π × rings keeps them about square.
+              rings: 36,
+              sectors: 226,
+              growSectors: true,
+              center: { x: 0.5, y: 0.5 },
+              ...DEFAULT_GRID_COMMON,
+            },
+            content: { type: 'shape', shape: 'square' },
+          },
+          {
+            color: linked(makeLink('color', 'color')),
+            size: constant(0.92),
+            opacity: constant(1),
+            rotation: constant(0),
+          },
+        ),
+      ),
+  },
+  {
+    id: 'triangles',
+    label: 'TRIANGLES',
+    description: 'A low-poly look: alternating triangles in the cell colour',
+    apply: (project) =>
+      firstLayer(project, BLACK, (layer) =>
+        withLayerProps(
+          {
+            ...layer,
+            grid: { preset: 'triangle', columns: 60, ...DEFAULT_GRID_COMMON },
+            content: { type: 'shape', shape: 'triangle' },
+          },
+          {
+            color: linked(makeLink('color', 'color')),
+            size: constant(1),
+            opacity: constant(1),
+            rotation: constant(0),
+          },
+        ),
+      ),
   },
 ];
 

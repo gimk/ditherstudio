@@ -6,10 +6,8 @@
  * walks the cells once, writing the interleaved record the renderer reads. No
  * objects per cell: at 100k cells an array of objects is 100k allocations.
  *
- * Shapes are the analytic primitives of §4.6 that the Phase 1 shader has: square,
- * circle, ring and line. The rest of `ShapeKind` falls back to square until its
- * signed-distance function exists — a wrong shape is better than a blank canvas,
- * and the inspector already shows which shape is selected.
+ * Shapes: every `ShapeKind` has an id and a parameter, mapped in `shapes.ts`. The
+ * shader draws each id with its own signed-distance function.
  */
 
 import type { Color, Layer, Project, PropValue, PropertyId } from '../document/types';
@@ -17,6 +15,7 @@ import type { CellBuffer } from '../grid/types';
 import type { CellSamples } from '../sampling/sample';
 import type { ChannelStore, ColorField } from '../channels/compute';
 import { brightnessOf, createEvalCache, evaluate, type EvalContext } from '../expr/evaluate';
+import { drawPermutation, orderNeedsValues } from './order';
 import { imageOrder, type ImageContent, type ImageSetColors } from '../content/imageSet';
 import { matchImages } from '../content/match';
 import { linearRgbToOklab, makeOklab } from '../sampling/color';
@@ -24,15 +23,13 @@ import {
   createInstanceBuffer,
   INSTANCE_FIELD,
   INSTANCE_STRIDE,
-  SHAPE_CIRCLE,
   SHAPE_GLYPH,
   SHAPE_IMAGE_FILL,
   SHAPE_IMAGE_FIT,
-  SHAPE_LINE,
-  SHAPE_RING,
   SHAPE_SQUARE,
   type InstanceBuffer,
 } from './types';
+import { shapeParams, type NumberSource, type ShapeChoice } from './shapes';
 
 /** Below this, a cell counts as transparent and is not drawn. */
 const ALPHA_EPSILON = 1e-4;
@@ -41,12 +38,6 @@ const DEG_TO_RAD = Math.PI / 180;
 
 const WHITE = { r: 1, g: 1, b: 1 };
 const BLACK = { r: 0, g: 0, b: 0 };
-
-/** Ring thickness when nothing drives it: a readable band, not a hairline. */
-const DEFAULT_RING_THICKNESS = 0.3;
-/** Line thickness when nothing drives it, as a fraction of the cell height. */
-const DEFAULT_LINE_THICKNESS = 0.2;
-
 
 export interface BuildInstancesOptions {
   /**
@@ -89,9 +80,6 @@ interface GlyphSet {
   /** Number of tiles, i.e. the span `choice` maps over. */
   n: number;
 }
-
-/** A property read as one number per cell. */
-type NumberSource = { constant: number; field: Float32Array | null };
 
 /** A property read as one colour per cell. */
 type ColorSource = { r: number; g: number; b: number; field: ColorField | null };
@@ -158,7 +146,7 @@ export function buildInstances(
   const strokeColor = readColor('strokeColor', BLACK);
   const visible = visibleSource(props.visible, ctx);
 
-  const shape = shapeFor(layer, readNumber);
+  const shape = shapeFor(layer, readNumber, count);
   const layerOpacity = Number.isFinite(layer.opacity) ? Math.max(0, layer.opacity) : 1;
 
   // A glyph layer with no atlas yet draws nothing: no instances, no error (§4.6).
@@ -190,8 +178,17 @@ export function buildInstances(
     tint = readNumber('tintAmount', 0);
   }
 
+  // Draw order (§4.8): records are written in the order they are drawn, so a
+  // later record lands on top. `by value` reads its expression like a property.
+  const order = layer.order ?? { by: 'grid' };
+  const orderValues = orderNeedsValues(order) && order.by === 'value'
+    ? numberSource({ kind: 'link', expr: order.expr }, 0, ctx).field
+    : null;
+  const permutation = drawPermutation(count, order, orderValues);
+
   let drawn = start;
-  for (let i = 0; i < count; i += 1) {
+  for (let k = 0; k < count; k += 1) {
+    const i = permutation[k];
     if (!isDrawn(i)) continue;
     const sampleAlpha = samples.a[i];
 
@@ -471,27 +468,15 @@ function pickImages(
 /* Shapes                                                                    */
 /* -------------------------------------------------------------------------- */
 
-interface ShapeChoice {
-  id: number;
-  param: NumberSource;
-}
-
-function shapeFor(layer: Layer, readNumber: (id: PropertyId, fallback: number) => NumberSource): ShapeChoice {
+/**
+ * The shape id and parameter of the layer. Only shape content has a kind; glyph
+ * and image content write their own ids in the loop, so they get a square here.
+ */
+function shapeFor(
+  layer: Layer,
+  readNumber: (id: PropertyId, fallback: number) => NumberSource,
+  count: number,
+): ShapeChoice {
   const content = layer.content;
-  const kind = content.type === 'shape' ? content.shape : null;
-
-  switch (kind) {
-    case 'circle':
-      return { id: SHAPE_CIRCLE, param: { constant: 0, field: null } };
-    case 'ring':
-      return { id: SHAPE_RING, param: readNumber('thickness', DEFAULT_RING_THICKNESS) };
-    case 'line':
-      return { id: SHAPE_LINE, param: readNumber('thickness', DEFAULT_LINE_THICKNESS) };
-    case 'square':
-      return { id: SHAPE_SQUARE, param: { constant: 0, field: null } };
-    default:
-      // roundedSquare, ellipse, cross, triangle, diamond, star, polygon, and the
-      // content types that are not built yet: a filled square for now.
-      return { id: SHAPE_SQUARE, param: { constant: 0, field: null } };
-  }
+  return shapeParams(content.type === 'shape' ? content.shape : null, readNumber, count);
 }
