@@ -1,0 +1,772 @@
+/*
+ * The canvas-first shell: the canvas, the floating islands over it (brand, view
+ * tools, dock, popover), the settings sheet, and the page structure inside them
+ * (step pages, disclosures, look cards). Reads tokens.css only.
+ */
+
+/* ==========================================================================
+   Frame
+   ========================================================================== */
+
+.cf-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--color-canvas);
+}
+
+.cf-body {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The output fills this area; the floating tools sit on top of it. */
+.cf-canvas {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+
+  /* How much of the canvas edges the floating tools cover. The viewport's
+     fitted view keeps the artwork clear of them. */
+  --fit-inset-top: calc(var(--inset-float) + var(--size-control-lg) + var(--space-2));
+  --fit-inset-bottom: calc(var(--inset-float) + var(--size-control-lg) + var(--space-3));
+  --fit-inset-left: var(--space-4);
+  --fit-inset-right: var(--space-4);
+}
+
+/* A split view shows pane headers and per-pane readouts, so the panes sit
+   between the top bar and the dock instead of under them. */
+.cf-canvas:has(> .ws-root.is-split) {
+  padding-top: calc(var(--inset-float) * 2 + var(--size-control-lg));
+  padding-bottom: calc(var(--inset-float) * 2 + var(--size-control-lg));
+  --fit-inset-top: var(--space-4);
+  --fit-inset-bottom: var(--space-4);
+}
+
+.cf-canvas:has(> .ws-root.is-split) .rework-viewport-readout {
+  right: var(--space-2);
+  bottom: var(--space-2);
+}
+
+.cf-canvas > .ws-root {
+  flex: 1 1 auto;
+}
+
+/* ==========================================================================
+   Floating islands
+   ========================================================================== */
+
+.cf-float {
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+  transition: opacity var(--duration) var(--ease);
+}
+
+/* Out of the way while the pointer drags on the artwork. */
+.cf-root.is-interacting .cf-float {
+  opacity: 0;
+}
+
+.cf-root.is-interacting .cf-float,
+.cf-root.is-interacting .cf-float * {
+  pointer-events: none;
+}
+
+/* ---- Top bar: two islands, not a bar ------------------------------------ */
+
+.cf-topbar {
+  position: absolute;
+  top: var(--inset-float);
+  left: var(--inset-float);
+  right: var(--inset-float);
+  z-index: var(--z-float);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+
+.cf-topbar > * {
+  pointer-events: auto;
+}
+
+.cf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control-lg);
+  padding: 0 var(--space-3);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The mark: a 2 × 2 dither cell, acid. */
+.cf-brand-mark {
+  width: var(--space-3);
+  height: var(--space-3);
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) 0 0 / 50% 50% no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) 100% 100% / 50% 50% no-repeat;
+  outline: var(--size-hairline) solid var(--color-accent);
+  outline-offset: calc(var(--size-hairline) * -1);
+}
+
+.cf-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control-lg);
+  padding: 0 var(--space-1);
+}
+
+.cf-sep {
+  flex: 0 0 var(--size-hairline);
+  align-self: stretch;
+  margin: var(--space-2) var(--space-1);
+  background-color: var(--color-line);
+}
+
+.cf-swatches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+}
+
+/* The canvas surround swatches. The colours themselves are inline. */
+.cf-swatch {
+  flex: 0 0 auto;
+  width: var(--size-swatch-sm);
+  height: var(--size-swatch-sm);
+  padding: 0;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius);
+  background-clip: padding-box;
+}
+
+.cf-swatch:hover {
+  border-color: var(--color-line-focus);
+}
+
+.cf-swatch[aria-pressed='true'] {
+  outline: var(--size-hairline) solid var(--color-text);
+  outline-offset: var(--space-half);
+}
+
+/* ---- Buttons that live on floating surfaces ----------------------------- */
+
+.cf-icon-btn,
+.cf-text-btn,
+.cf-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  border: var(--size-hairline) solid transparent;
+  border-radius: var(--radius);
+  background-color: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-md);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.cf-icon-btn {
+  flex: 0 0 var(--size-control);
+  width: var(--size-control);
+  padding: 0;
+}
+
+.cf-text-btn {
+  padding: 0 var(--space-2);
+}
+
+.cf-icon-btn:hover,
+.cf-text-btn:hover {
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+/* A view tool that is on: acid. */
+.cf-icon-btn[aria-pressed='true'],
+.cf-text-btn[aria-pressed='true'] {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.cf-link-btn {
+  height: var(--size-control-sm);
+  padding: 0;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+}
+
+.cf-link-btn:hover {
+  color: var(--color-text);
+}
+
+.cf-link-btn svg {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.cf-link-btn:hover svg {
+  transform: translateX(var(--space-half));
+}
+
+/* Keyboard hint. */
+.cf-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-4);
+  height: var(--space-4);
+  padding: 0 var(--space-1);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.cf-step-num {
+  margin-right: var(--space-2);
+  color: var(--color-text-3);
+}
+
+/* ---- Alert --------------------------------------------------------------- */
+
+.cf-alert {
+  position: absolute;
+  top: calc(var(--inset-float) + var(--size-control-lg) + var(--space-2));
+  left: 50%;
+  z-index: var(--z-float);
+  max-width: calc(100% - 2 * var(--inset-float));
+  padding: var(--space-2) var(--space-3);
+  border: var(--size-hairline) solid var(--color-danger-line);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Dock
+   ========================================================================== */
+
+.cf-dock {
+  position: absolute;
+  bottom: var(--inset-float);
+  left: 50%;
+  z-index: var(--z-float);
+  display: flex;
+  align-items: center;
+  gap: var(--space-half);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--inset-float));
+  padding: var(--space-1);
+  transform: translateX(-50%);
+}
+
+.cf-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius);
+  background-color: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.cf-dock-btn:hover {
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+.cf-dock-btn:hover .cf-key {
+  color: var(--color-text-2);
+}
+
+/* The open tool: acid. */
+.cf-dock-btn.is-active,
+.cf-dock-btn.is-active:hover {
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.cf-dock-btn.is-active .cf-key {
+  border-color: var(--color-on-accent);
+  color: var(--color-on-accent);
+  opacity: 0.6;
+}
+
+.cf-dock-sep {
+  flex: 0 0 var(--size-hairline);
+  align-self: stretch;
+  margin: var(--space-1) var(--space-1);
+  background-color: var(--color-line);
+}
+
+/* ==========================================================================
+   Popover
+   ========================================================================== */
+
+@keyframes cf-popover-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, var(--space-1));
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.cf-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  width: var(--size-popover);
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: calc(100vh - 2 * (var(--inset-float) + var(--size-control-lg)) - var(--space-8));
+  min-height: 0;
+  transform: translateX(-50%);
+  animation: cf-popover-in var(--duration) var(--ease) both;
+}
+
+.cf-popover-head,
+.cf-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+  min-height: calc(var(--size-control) + var(--space-3));
+  padding: 0 var(--space-2) 0 var(--pad-panel);
+  border-bottom: var(--size-hairline) solid var(--color-line);
+}
+
+.cf-popover-title {
+  flex: 1 1 auto;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.cf-popover-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cf-popover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--pad-panel);
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+/* ==========================================================================
+   Settings sheet
+   ========================================================================== */
+
+.cf-sheet {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  height: 100%;
+  min-height: 0;
+  border-left: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface);
+}
+
+.cf-sheet-head {
+  gap: 0;
+  padding-left: var(--space-2);
+}
+
+.cf-sheet-spacer {
+  flex: 1 1 auto;
+}
+
+.cf-sheet-tab {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 var(--space-2);
+  border: none;
+  border-bottom: var(--size-indicator) solid transparent;
+  margin-bottom: calc(var(--size-hairline) * -1);
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.cf-sheet-tab:hover {
+  color: var(--color-text);
+}
+
+.cf-sheet-tab.is-active {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.cf-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* ==========================================================================
+   Page structure: steps, disclosures, sections
+   ========================================================================== */
+
+.step-page {
+  gap: var(--space-3);
+  padding: var(--pad-panel);
+}
+
+.step-intro {
+  margin-bottom: var(--space-1);
+}
+
+/* The forward button at the foot of a page. */
+.step-next {
+  width: 100%;
+  height: var(--size-control-lg);
+  margin-top: var(--space-2);
+}
+
+.rework-inspector-body {
+  gap: var(--space-3);
+}
+
+/* Disclosures. "More" (step-more) and the titled sections (collapsible) are one
+   design: a hairline, a caps title, a chevron that turns, the content under it. */
+.step-more,
+.collapsible-section {
+  display: flex;
+  flex-direction: column;
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+.step-more {
+  margin-top: var(--space-2);
+}
+
+.rework-inspector-body > .collapsible-section {
+  margin: 0 calc(var(--pad-panel) * -1);
+  padding: 0 var(--pad-panel);
+}
+
+.step-more-toggle,
+.collapsible-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: calc(var(--size-control) + var(--space-3));
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.step-more-label,
+.collapsible-title {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.step-more-summary,
+.collapsible-badge {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.step-more-chevron,
+.collapsible-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-text-3);
+  transition:
+    transform var(--duration) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.step-more.is-open .step-more-chevron,
+.collapsible-section.open .collapsible-chevron {
+  transform: rotate(90deg);
+}
+
+.step-more-toggle:hover .step-more-chevron,
+.collapsible-header:hover .collapsible-chevron {
+  color: var(--color-text);
+}
+
+.collapsible-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.collapsible-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-3);
+}
+
+.collapsible-header-right,
+.collapsible-header-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.step-more-body,
+.collapsible-body {
+  padding-bottom: var(--space-4);
+}
+
+/* ==========================================================================
+   Looks
+   ========================================================================== */
+
+.look-strip {
+  min-width: 0;
+  padding: var(--pad-panel);
+}
+
+.look-grid {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.look-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.look-card:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+}
+
+.look-card-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.look-card-desc {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Source views (popover and sheet)
+   ========================================================================== */
+
+.cf-source-quick,
+.cf-source-settings {
+  gap: var(--space-3);
+  padding: var(--pad-panel);
+}
+
+.cf-source-settings {
+  gap: 0;
+}
+
+.cf-source-settings > .cf-source-box {
+  margin-bottom: var(--space-3);
+}
+
+.cf-source-box {
+  position: relative;
+  overflow: hidden;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.cf-source-box-quick {
+  height: calc(var(--size-control-lg) * 5);
+}
+
+.cf-source-box-quick.is-empty {
+  height: calc(var(--size-control-lg) * 4);
+  border-style: dashed;
+  border-color: var(--color-line-strong);
+}
+
+.cf-source-box-settings {
+  height: calc(var(--size-control-lg) * 6);
+}
+
+.cf-source-box > .ws-original {
+  height: 100%;
+}
+
+/* The loaded file: name and size. */
+.cf-file {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cf-file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-file-meta {
+  flex-shrink: 0;
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+}
+
+/* ==========================================================================
+   Before / after compare
+   ========================================================================== */
+
+.cf-compare {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cf-compare-original {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.cf-compare-label {
+  position: absolute;
+  top: var(--space-2);
+  padding: var(--space-half) var(--space-2);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.cf-compare-label-left {
+  left: var(--space-2);
+}
+
+.cf-compare-label-right {
+  right: var(--space-2);
+}
+
+/* A hairline handle with a wider invisible hit area. */
+.cf-compare-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--size-indicator);
+  margin-left: calc(var(--size-indicator) / -2);
+  background-color: var(--color-text);
+  box-shadow: 0 0 0 var(--size-hairline) var(--color-canvas);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.cf-compare-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--space-2) * -1);
+  right: calc(var(--space-2) * -1);
+}
+
+.cf-compare-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size-control);
+  height: var(--size-control);
+  border: var(--size-hairline) solid var(--color-canvas);
+  background-color: var(--color-text);
+  transform: translate(-50%, -50%);
+}

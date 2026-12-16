@@ -28,7 +28,7 @@ const DockButton: React.FC<{ item: DockItem }> = ({ item }) => {
   return (
     <button
       type="button"
-      className={active ? 'btn cf-dock-btn is-active' : 'btn cf-dock-btn'}
+      className={active ? 'cf-dock-btn is-active' : 'cf-dock-btn'}
       data-popover-id={item.id}
       aria-expanded={active}
       onClick={() => togglePopover(item.id)}

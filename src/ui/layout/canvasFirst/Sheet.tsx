@@ -5,6 +5,7 @@
  */
 
 import React, { useRef } from 'react';
+import { X } from 'lucide-react';
 
 import { ResizeDivider } from '../workspace/ResizeDivider';
 import { SHEET_WIDTH, useStoredWidth } from '../workspace/panelWidth';
@@ -12,6 +13,7 @@ import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
 import { SourceSettings } from './SourceViews';
+import { StepTitle } from './Popover';
 import { closeSheet, openSheet, useShell, type SheetTab } from './uiState';
 
 const TABS: readonly { id: SheetTab; label: string }[] = [
@@ -65,15 +67,16 @@ export const Sheet: React.FC = () => {
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className={selected ? 'btn cf-sheet-tab is-active' : 'btn cf-sheet-tab'}
+                className={selected ? 'cf-sheet-tab is-active' : 'cf-sheet-tab'}
                 onClick={() => openSheet(item.id)}
               >
-                {item.label}
+                <StepTitle text={item.label} />
               </button>
             );
           })}
-          <button type="button" className="btn cf-icon-btn" aria-label="Close settings" onClick={closeSheet}>
-            ×
+          <span className="cf-sheet-spacer" />
+          <button type="button" className="cf-icon-btn" aria-label="Close settings" title="Close settings" onClick={closeSheet}>
+            <X size={14} />
           </button>
         </div>
         <div className="cf-sheet-body rework-inspector-body">{renderBody(tab)}</div>

@@ -11,7 +11,7 @@ const DEFAULT_CURVE_POINTS: [number, number][] = [
 
 const CURVE_PRESETS: { name: string; points: [number, number][]; title: string }[] = [
   {
-    name: 'LINEAR',
+    name: 'Linear',
     title: '1:1 Neutral Linear Transfer',
     points: [
       [0, 0],
@@ -22,7 +22,7 @@ const CURVE_PRESETS: { name: string; points: [number, number][]; title: string }
     ],
   },
   {
-    name: 'S-CURVE',
+    name: 'S-curve',
     title: 'S-Curve Contrast Boost',
     points: [
       [0, 0],
@@ -33,7 +33,7 @@ const CURVE_PRESETS: { name: string; points: [number, number][]; title: string }
     ],
   },
   {
-    name: 'LIFT',
+    name: 'Lift',
     title: 'Lift Shadow Tones',
     points: [
       [0, 0.16],
@@ -44,7 +44,7 @@ const CURVE_PRESETS: { name: string; points: [number, number][]; title: string }
     ],
   },
   {
-    name: 'CONTRAST',
+    name: 'Contrast',
     title: 'High Contrast Punch',
     points: [
       [0, 0],
@@ -55,7 +55,7 @@ const CURVE_PRESETS: { name: string; points: [number, number][]; title: string }
     ],
   },
   {
-    name: 'INVERT',
+    name: 'Invert',
     title: 'Invert Curve Spline',
     points: [
       [0, 1],
@@ -206,14 +206,14 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
         </span>
 
         <div className="control-inline">
-          <span className="curve-point-count">{sortedPoints.length} PTS</span>
+          <span className="curve-point-count">{sortedPoints.length} pts</span>
           <button
             type="button"
             className="btn-reset"
             onClick={handleReset}
             title="Reset Tone Curve to Linear 1:1"
           >
-            RESET
+            Reset
           </button>
         </div>
       </div>
@@ -256,22 +256,22 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
           >
             <defs>
               <linearGradient id="interactiveSplineGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="var(--color-text)" stopOpacity="0.12" />
+                <stop offset="100%" stopColor="var(--color-text)" stopOpacity="0" />
               </linearGradient>
             </defs>
 
             {/* Grid lines (25%, 50%, 75%) */}
-            <line x1="25" y1="0" x2="25" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" strokeDasharray="2 2" />
-            <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(255,255,255,0.12)" strokeWidth="0.7" strokeDasharray="2 2" />
-            <line x1="75" y1="0" x2="75" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" strokeDasharray="2 2" />
+            <line x1="25" y1="0" x2="25" y2="100" stroke="var(--color-line)" strokeWidth="0.5" />
+            <line x1="50" y1="0" x2="50" y2="100" stroke="var(--color-line-strong)" strokeWidth="0.5" />
+            <line x1="75" y1="0" x2="75" y2="100" stroke="var(--color-line)" strokeWidth="0.5" />
 
-            <line x1="0" y1="25" x2="100" y2="25" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" strokeDasharray="2 2" />
-            <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.12)" strokeWidth="0.7" strokeDasharray="2 2" />
-            <line x1="0" y1="75" x2="100" y2="75" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" strokeDasharray="2 2" />
+            <line x1="0" y1="25" x2="100" y2="25" stroke="var(--color-line)" strokeWidth="0.5" />
+            <line x1="0" y1="50" x2="100" y2="50" stroke="var(--color-line-strong)" strokeWidth="0.5" />
+            <line x1="0" y1="75" x2="100" y2="75" stroke="var(--color-line)" strokeWidth="0.5" />
 
             {/* 45-degree Neutral 1:1 Diagonal */}
-            <line x1="0" y1="100" x2="100" y2="0" stroke="rgba(255,255,255,0.24)" strokeWidth="0.75" strokeDasharray="3 3" />
+            <line x1="0" y1="100" x2="100" y2="0" stroke="var(--color-line-strong)" strokeWidth="0.5" strokeDasharray="2 2" />
 
             {/* Fill under Curve */}
             <path d={areaD} fill="url(#interactiveSplineGrad)" pointerEvents="none" />
@@ -280,8 +280,8 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
             <path
               d={pathD}
               fill="none"
-              stroke="var(--accent)"
-              strokeWidth="2.2"
+              stroke="var(--color-text)"
+              strokeWidth="1.5"
               strokeLinecap="round"
               strokeLinejoin="round"
               pointerEvents="none"
@@ -292,7 +292,6 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
               const svgX = pt[0] * 100;
               const svgY = 100 - pt[1] * 100;
               const isSelected = activePointIdx === idx || hoveredPointIdx === idx;
-              const isEndpoint = idx === 0 || idx === sortedPoints.length - 1;
 
               return (
                 <g
@@ -308,11 +307,10 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
                     <circle
                       cx={svgX}
                       cy={svgY}
-                      r="7"
+                      r="6"
                       fill="none"
-                      stroke="var(--accent)"
-                      strokeWidth="1.2"
-                      strokeOpacity="0.7"
+                      stroke="var(--color-accent)"
+                      strokeWidth="1"
                     />
                   )}
 
@@ -320,10 +318,10 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
                   <circle
                     cx={svgX}
                     cy={svgY}
-                    r={isEndpoint ? 4.2 : 3.8}
-                    fill={isEndpoint ? (idx === 0 ? '#000000' : '#ffffff') : 'var(--accent)'}
-                    stroke={isEndpoint ? 'var(--accent)' : '#ffffff'}
-                    strokeWidth={1.5}
+                    r={3.5}
+                    fill={isSelected ? 'var(--color-accent)' : 'var(--color-text)'}
+                    stroke="var(--color-surface-sunken)"
+                    strokeWidth={1}
                   />
 
                   {/* Hit target extension for easy grabbing */}
@@ -339,7 +337,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({ points, onChange }) =>
                 cy={100 - evaluateMonotoneCubicSpline(sortedPoints, cursorPos.inVal / 255) * 100}
                 r="2.2"
                 fill="none"
-                stroke="var(--text-primary)"
+                stroke="var(--color-text)"
                 strokeWidth="0.8"
                 strokeDasharray="1 1"
                 pointerEvents="none"

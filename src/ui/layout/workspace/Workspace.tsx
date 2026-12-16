@@ -7,14 +7,14 @@
  * pane re-creates its renderer, and only one output pane ever exists.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useRef, useSyncExternalStore } from 'react';
 
-import '../../styles/workspace.css';
 import { ViewportArea } from '../ViewportArea';
 import { Pane } from './Pane';
 import { OriginalPane } from './OriginalPane';
 import { DIVIDER_PX, ResizeDivider } from './ResizeDivider';
 import {
+  DEFAULT_LAYOUT,
   closePane,
   countKind,
   readStoredLayout,
@@ -31,12 +31,41 @@ import {
 
 type Update = (edit: (tree: LayoutNode) => LayoutNode) => void;
 
-/** The layout, read once from storage, and saved as it changes. */
+// The layout is one module store, so the shell's top bar can split or join the
+// view as well as the panes themselves. It is read once from storage and saved
+// as it changes.
+let layout: LayoutNode | null = null;
+const listeners = new Set<() => void>();
+
+function currentLayout(): LayoutNode {
+  if (layout === null) layout = readStoredLayout();
+  return layout;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export const updateLayout: Update = (edit) => {
+  const next = edit(currentLayout());
+  if (next === layout) return;
+  layout = next;
+  writeStoredLayout(next);
+  listeners.forEach((listener) => listener());
+};
+
+/** The layout, and the function that edits it. */
 export function useWorkspaceLayout(): [LayoutNode, Update] {
-  const [tree, setTree] = useState<LayoutNode>(() => readStoredLayout());
-  useEffect(() => writeStoredLayout(tree), [tree]);
-  const update = useCallback<Update>((edit) => setTree((current) => edit(current)), []);
-  return [tree, update];
+  const tree = useSyncExternalStore(subscribe, currentLayout, currentLayout);
+  return [tree, updateLayout];
+}
+
+/** Split the output with the original beside it, or go back to the output alone. */
+export function toggleSplitView(): void {
+  updateLayout((tree) =>
+    tree.kind === 'leaf' ? splitPane(tree, tree.id, 'row', 'original') : DEFAULT_LAYOUT,
+  );
 }
 
 const SplitView: React.FC<{ node: SplitNode; tree: LayoutNode; update: Update }> = ({ node, tree, update }) => {
@@ -83,6 +112,7 @@ const LeafView: React.FC<{ leaf: LeafNode; tree: LayoutNode; update: Update }> =
   return (
     <Pane
       kind={leaf.pane}
+      showHeader={tree.kind !== 'leaf'}
       outputDisabled={!isOutput && outputCount > 0}
       originalDisabled={isOutput}
       canClose={canClose}
@@ -105,7 +135,7 @@ const NodeView: React.FC<{ node: LayoutNode; tree: LayoutNode; update: Update }>
 export const Workspace: React.FC = () => {
   const [tree, update] = useWorkspaceLayout();
   return (
-    <div className="ws-root">
+    <div className={tree.kind === 'leaf' ? 'ws-root is-single' : 'ws-root is-split'}>
       <div className="ws-cell ws-cell-root">
         <NodeView node={tree} tree={tree} update={update} />
       </div>

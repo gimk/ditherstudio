@@ -245,7 +245,7 @@ export const FormulaEditor: React.FC<{
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => commitIfValid()}
           >
-            APPLY
+            Apply
           </button>
         )}
       </div>

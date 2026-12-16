@@ -10,7 +10,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
-import './steps/pages.css';
 import { useUpdateProject } from './layerEdit';
 import { RECIPES } from './recipes';
 

@@ -22,22 +22,22 @@ type OrderBy = DrawOrder['by'];
 const ORDER_OPTIONS = [
   {
     value: 'grid' as const,
-    label: 'GRID',
+    label: 'Grid',
     title: 'Draw row by row, from the top left. Predictable, and the default.',
   },
   {
     value: 'reverse' as const,
-    label: 'REVERSE',
+    label: 'Reverse',
     title: 'Draw from the last cell back to the first, so the top left ends up on top.',
   },
   {
     value: 'random' as const,
-    label: 'RANDOM',
+    label: 'Random',
     title: 'Draw in a shuffled order. Organic and painterly. The same seed gives the same order.',
   },
   {
     value: 'value' as const,
-    label: 'BY VALUE',
+    label: 'By value',
     title: 'Draw sorted by a channel or formula, so the cells with the biggest value sit on top.',
   },
 ];
@@ -45,12 +45,12 @@ const ORDER_OPTIONS = [
 const TOP_OPTIONS = [
   {
     value: 'high' as const,
-    label: 'HIGH',
+    label: 'High',
     title: 'Highest on top: the cells with the biggest value are drawn last, over the rest.',
   },
   {
     value: 'low' as const,
-    label: 'LOW',
+    label: 'Low',
     title: 'Lowest on top: the cells with the smallest value are drawn last, over the rest.',
   },
 ];
@@ -58,22 +58,22 @@ const TOP_OPTIONS = [
 const BLEND_OPTIONS = [
   {
     value: 'normal' as const,
-    label: 'NORMAL',
+    label: 'Normal',
     title: 'Each shape covers the ones below it.',
   },
   {
     value: 'multiply' as const,
-    label: 'MULTIPLY',
+    label: 'Multiply',
     title: 'Overlapping shapes darken each other, like ink.',
   },
   {
     value: 'screen' as const,
-    label: 'SCREEN',
+    label: 'Screen',
     title: 'Overlapping shapes lighten each other, like projected light.',
   },
   {
     value: 'add' as const,
-    label: 'ADD',
+    label: 'Add',
     title: 'Overlapping shapes add up and get brighter, up to white.',
   },
 ];

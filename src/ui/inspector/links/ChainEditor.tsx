@@ -175,7 +175,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
                   className="btn btn-sm rl-wide-btn"
                   onClick={() => setTab('formula')}
                 >
-                  EDIT FORMULA
+                  Edit formula
                 </button>
               </CardFrame>
             </div>

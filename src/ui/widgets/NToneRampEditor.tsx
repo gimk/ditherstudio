@@ -283,7 +283,7 @@ export const NToneRampEditor: React.FC<NToneRampEditorProps> = ({
             title="Auto-interpolate intermediate colors between first and last stop"
           >
             <Wand2 size={11} className="header-btn-icon" />
-            BLEND
+            Blend
           </button>
           <button
             type="button"
@@ -293,7 +293,7 @@ export const NToneRampEditor: React.FC<NToneRampEditorProps> = ({
             title="Give every stop an equal share of the tonal range"
           >
             <AlignHorizontalDistributeCenter size={11} className="header-btn-icon" />
-            EVEN
+            Even
           </button>
         </div>
       </div>
@@ -306,7 +306,7 @@ export const NToneRampEditor: React.FC<NToneRampEditorProps> = ({
         {currentStops.map((stopColor, idx) => {
           const isFirst = idx === 0;
           const isLast = idx === count - 1;
-          const roleLabel = isFirst ? 'SHADOW' : isLast ? 'HIGHLIGHT' : `TONE ${idx + 1}`;
+          const roleLabel = isFirst ? 'Shadow' : isLast ? 'Highlight' : `Tone ${idx + 1}`;
           const startPct = Math.round((isFirst ? 0 : boundaries[idx - 1]) * 100);
           const endPct = Math.round((isLast ? 1 : boundaries[idx]) * 100);
           const sharePct = Math.round(shares[idx] * 100);

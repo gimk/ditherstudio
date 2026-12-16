@@ -70,7 +70,7 @@ export const DitherParamControls: React.FC<DitherParamControlsProps> = ({
       <div className={embedded ? 'dither-param-deck-header' : 'tonal-subheading'}>
         <div className={embedded ? 'dither-param-deck-title' : undefined}>
           {embedded && <Sliders size={11} />}
-          <span>Algorithm Tuning</span>
+          <span>Algorithm tuning</span>
           {embedded && <span className="dither-param-deck-count">({ids.length})</span>}
         </div>
         {overridden.length > 0 && (

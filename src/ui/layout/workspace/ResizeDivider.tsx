@@ -9,7 +9,7 @@
 import React, { useState } from 'react';
 
 /** Thickness of a divider, in px. Owners subtract it when they measure a split. */
-export const DIVIDER_PX = 6;
+export const DIVIDER_PX = 1;
 
 export interface ResizeDividerProps {
   /** 'row': the two sides sit side by side, so the bar is vertical (col-resize). */

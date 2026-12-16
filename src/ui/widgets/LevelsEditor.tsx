@@ -126,14 +126,14 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
   const resetHandle = (id: LevelsHandle) => {
     if (id === 'black') {
       commit(0, white);
-      flashNote('RESET BLACK (0)');
+      flashNote('Reset black (0)');
     } else if (id === 'white') {
       commit(black, 255);
-      flashNote('RESET WHITE (255)');
+      flashNote('Reset white (255)');
     } else {
       const neutralMid = Math.round((black + white) / 2);
       onChange({ black, mid: neutralMid, white });
-      flashNote(`RESET MID (${neutralMid})`);
+      flashNote(`Reset mid (${neutralMid})`);
     }
   };
 
@@ -150,17 +150,17 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
 
   const handleReset = () => {
     onChange({ black: NEUTRAL_BLACK, mid: NEUTRAL_MID, white: NEUTRAL_WHITE });
-    flashNote('RESET');
+    flashNote('Reset');
   };
 
   const handleAuto = () => {
     if (!histogram || histogramOpaque <= 0) {
-      flashNote('NO HISTOGRAM');
+      flashNote('No histogram');
       return;
     }
     const res = computeAutoLevels(histogram, histogramOpaque);
     if (!res) {
-      flashNote('NO SIGNAL');
+      flashNote('No signal');
       return;
     }
     const b = Math.max(0, Math.min(245, res.black));
@@ -171,7 +171,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
       mid: Math.max(b + 1, Math.min(w - 1, m)),
       white: w,
     });
-    flashNote(`AUTO: ${b} / ${w}`);
+    flashNote(`Auto: ${b} / ${w}`);
   };
 
   const bars = useMemo(() => {
@@ -222,7 +222,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
       <div className="tonal-subheading">
         <span className="control-inline">
           <span>Levels &amp; Histogram</span>
-          {!isNeutral && <span className="badge-filled">ACTIVE</span>}
+          {!isNeutral && <span className="badge-filled">Active</span>}
         </span>
         <button
           type="button"
@@ -230,7 +230,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
           onClick={handleReset}
           title="Reset black, midtone and white points to 0 / 128 / 255"
         >
-          RESET
+          Reset
         </button>
       </div>
 
@@ -250,17 +250,17 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
             onDoubleClick={handleSvgDoubleClick}
           >
             {/* Everything outside [black, white] is clipped flat by the engine. */}
-            <rect x={0} y={0} width={px(black)} height={LV_HIST_H} fill="rgba(0,0,0,0.55)" />
+            <rect x={0} y={0} width={px(black)} height={LV_HIST_H} fill="var(--color-scrim)" />
             <rect
               x={px(white)}
               y={0}
               width={LV_W - px(white)}
               height={LV_HIST_H}
-              fill="rgba(255,255,255,0.07)"
+              fill="var(--color-scrim)"
             />
 
             {bars ? (
-              <g fill="var(--accent)" opacity={0.75}>
+              <g fill="var(--color-data)">
                 {bars.map((h, i) =>
                   h > 0 ? (
                     <rect key={i} x={i} y={LV_HIST_H - h} width={1} height={h} />
@@ -273,10 +273,10 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
                 y={LV_HIST_H / 2 + 3}
                 textAnchor="middle"
                 fontSize={10}
-                fill="var(--text-dim)"
+                fill="var(--color-text-3)"
                 fontFamily="var(--font-mono)"
               >
-                NO FRAME SAMPLED
+                No frame sampled
               </text>
             )}
 
@@ -289,9 +289,9 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
             </defs>
             <rect x={0} y={LV_TRACK_Y - 3} width={LV_W} height={2} fill="url(#levels-ramp)" />
 
-            {handleMark(black, '#000000', 'var(--text-muted)', 'black')}
-            {handleMark(mid, '#808080', 'var(--text-muted)', 'mid')}
-            {handleMark(white, '#ffffff', 'var(--text-muted)', 'white')}
+            {handleMark(black, '#000000', 'var(--color-text-2)', 'black')}
+            {handleMark(mid, '#808080', 'var(--color-text-2)', 'mid')}
+            {handleMark(white, '#ffffff', 'var(--color-text-2)', 'white')}
           </svg>
         </div>
 
@@ -321,7 +321,7 @@ export const LevelsEditor: React.FC<LevelsEditorProps> = ({ value, onChange, his
             }
           >
             <BarChart3 size={10} />
-            AUTO LEVELS
+            Auto levels
           </button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, createContext, useContext, useId, useMemo } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 const STORAGE_KEY = 'ascii_studio_collapsed_sections';
 
@@ -199,7 +199,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
               }}
               title={resetTitle || `Reset ${title}`}
             >
-              RESET
+              Reset
             </button>
           )}
           {headerRight && (
@@ -211,7 +211,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
             </div>
           )}
           <span className="collapsible-chevron">
-            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <ChevronRight size={14} />
           </span>
         </span>
       </div>

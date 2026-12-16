@@ -197,7 +197,7 @@ export const AdjustSection: React.FC = () => {
           disabled={active === 0}
           title="Turn off every tone control, the curve, the levels and the filters"
         >
-          RESET ADJUST
+          Reset adjust
         </button>
       </div>
     </CollapsibleSection>

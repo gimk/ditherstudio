@@ -8,8 +8,7 @@
  */
 
 import React, { useState } from 'react';
-
-import './steps.css';
+import { ChevronRight } from 'lucide-react';
 
 export interface MoreProps {
   /** Short title, e.g. "Sampling and placement". */
@@ -48,11 +47,9 @@ export const More: React.FC<MoreProps> = ({ label, summary, persistKey, defaultO
   return (
     <section className={`step-more${open ? ' is-open' : ''}`}>
       <button type="button" className="step-more-toggle" aria-expanded={open} onClick={toggle}>
-        <span className="step-more-chevron" aria-hidden="true">
-          {open ? '▾' : '▸'}
-        </span>
         <span className="step-more-label">{label}</span>
         {!open && summary && <span className="step-more-summary">{summary}</span>}
+        <ChevronRight size={14} className="step-more-chevron" aria-hidden="true" />
       </button>
       {open && <div className="step-more-body">{children}</div>}
     </section>

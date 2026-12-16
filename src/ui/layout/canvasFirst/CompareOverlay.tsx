@@ -23,7 +23,6 @@ import {
   splitFromPointer,
   stepSplit,
 } from './compareMath';
-import './compare.css';
 
 /** Same cap as the viewport: 3x costs fill rate and the compare is a look, not a loupe. */
 const MAX_DEVICE_PIXEL_RATIO = 2;
@@ -129,8 +128,8 @@ export const CompareOverlay: React.FC<CompareOverlayProps> = ({ rect }) => {
         aria-hidden="true"
         style={{ width, height, clipPath: `inset(0 ${100 - split}% 0 0)` }}
       />
-      <span className="cf-compare-label cf-compare-label-left">ORIGINAL</span>
-      <span className="cf-compare-label cf-compare-label-right">OUTPUT</span>
+      <span className="cf-compare-label cf-compare-label-left">Original</span>
+      <span className="cf-compare-label cf-compare-label-right">Output</span>
       <div
         className="cf-compare-handle"
         role="slider"

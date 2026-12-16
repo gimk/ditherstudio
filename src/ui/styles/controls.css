@@ -1,381 +1,724 @@
 /*
- * Inspector and image-settings controls, sized for comfortable use.
+ * Controls: rows, fields, sliders, buttons, segmented groups, switches, swatches.
  *
- * Everything here is scoped under `.rework-inspector` and `.workspace-pane` so
- * the legacy UI keeps the sizes in terminal.css. Selectors are written with
- * enough specificity to beat the older rules without touching them.
- *
- * Slider fill: the React slider components already set `--slider-pct` on the
- * input (the filled share of the track, in %). The track gradients in
- * terminal.css read that variable; the rules below only change geometry.
+ * One size for everything interactive (--size-control), one label column
+ * (--size-label), one number width (--size-number). Reads tokens.css only.
  */
 
-/* Base text ---------------------------------------------------------------- */
+/* ==========================================================================
+   Vertical rhythm
+   Stacks of controls are spaced by their container, never by the row itself,
+   so a row looks the same wherever it is placed.
+   ========================================================================== */
 
-.rework-inspector,
-.workspace-pane {
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.rework-inspector .rework-hint,
-.workspace-pane .rework-hint {
-  font-size: 12px;
-  line-height: 1.45;
-  margin: 4px 0 10px;
-}
-
-.rework-inspector .rework-unit,
-.workspace-pane .rework-unit,
-.rework-inspector .rework-note,
-.workspace-pane .rework-note {
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-/* Rows: label | control | optional link button ------------------------------ */
-
-.rework-inspector .control-row:not(.control-row-tight):not(.control-row-spaced-below),
-.workspace-pane .control-row:not(.control-row-tight):not(.control-row-spaced-below) {
-  min-height: 40px;
-  margin-bottom: 8px;
-  gap: 10px;
-}
-
-.rework-inspector .control-row:last-child,
-.workspace-pane .control-row:last-child {
-  margin-bottom: 0;
-}
-
-.rework-inspector .control-row.rework-row,
-.workspace-pane .control-row.rework-row {
-  align-items: center;
-}
-
-.rework-inspector .control-row > .control-label,
-.workspace-pane .control-row > .control-label {
-  flex: 0 0 110px;
-  width: 110px;
+.step-page,
+.step-main,
+.step-more-body,
+.collapsible-body,
+.rework-inspector-body,
+.cf-source-quick,
+.cf-source-settings,
+.rework-prop,
+.palette-subpanel,
+.ntone-editor-container,
+.dither-picker-container,
+.quantize-controls-section,
+.panel-group,
+.curve-section,
+.rework-channel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-rows);
   min-width: 0;
-  font-size: 13px;
-  line-height: 1.45;
+}
+
+/* ==========================================================================
+   Rows: label | control | trailing tool
+   ========================================================================== */
+
+.control-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-control);
+}
+
+.control-label {
+  flex: 0 0 var(--size-label);
+  min-width: 0;
+  color: var(--color-text-2);
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
-.rework-inspector .control-input-wrapper,
-.workspace-pane .control-input-wrapper {
-  flex: 1 1 0;
+.control-label.is-muted {
+  color: var(--color-text-3);
+}
+
+.control-input-wrapper,
+.control-inline,
+.control-cluster,
+.btn-group-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
-  gap: 10px;
 }
 
-.rework-inspector .control-row > .control-input-wrapper,
-.workspace-pane .control-row > .control-input-wrapper {
+.control-input-wrapper {
   flex: 1 1 0;
 }
 
-.rework-inspector .control-label.is-muted,
-.workspace-pane .control-label.is-muted {
-  color: var(--text-dim);
+.control-cluster,
+.btn-group-inline {
+  gap: var(--space-1);
+  flex-shrink: 0;
 }
 
-/* Sliders ------------------------------------------------------------------ */
+.control-fixed {
+  flex-shrink: 0;
+}
 
-/* The hit area is 28px tall; the visible track stays 6px inside it. */
-.rework-inspector input[type='range'],
-.workspace-pane input[type='range'] {
+.control-disabled {
+  opacity: 0.4;
+}
+
+.control-disabled,
+.control-disabled * {
+  cursor: not-allowed;
+}
+
+/* A linked property: same row as any other, the summary takes the control column. */
+.rl-linked-row > .rl-summary {
+  flex: 1 1 0;
+}
+
+/* ==========================================================================
+   Text: hints, notes, units, alerts
+   ========================================================================== */
+
+.rework-hint,
+.step-intro {
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-loose);
+}
+
+.rework-hint.is-warn {
+  padding-left: var(--space-2);
+  border-left: var(--size-indicator) solid var(--color-line-strong);
+  color: var(--color-text-2);
+}
+
+.rework-note,
+.rework-unit {
   flex: 1 1 auto;
-  min-width: 0;
-  width: 100%;
-  height: 28px;
-  margin: 0;
-  cursor: pointer;
-}
-
-/* WebKit track: 6px, rounded, filled to --slider-pct. */
-.rework-inspector input[type='range']::-webkit-slider-runnable-track,
-.workspace-pane input[type='range']::-webkit-slider-runnable-track {
-  height: 6px;
-  border: none;
-  border-radius: 3px;
-  background: linear-gradient(
-    to right,
-    var(--accent) 0%,
-    var(--accent) var(--slider-pct, 0%),
-    var(--bg-control) var(--slider-pct, 0%),
-    var(--bg-control) 100%
-  );
-  box-shadow: inset 0 0 0 1px var(--border-color);
-}
-
-.rework-inspector input[type='range']:hover::-webkit-slider-runnable-track,
-.workspace-pane input[type='range']:hover::-webkit-slider-runnable-track {
-  box-shadow: inset 0 0 0 1px var(--text-muted);
-}
-
-/* WebKit thumb: 18px round, 2px ring. margin-top centres it on the 6px track. */
-.rework-inspector input[type='range']::-webkit-slider-thumb,
-.workspace-pane input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -6px;
-  border: 2px solid var(--bg-primary);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-  cursor: ew-resize;
-  transition: transform 0.1s ease, box-shadow 0.15s ease;
-}
-
-.rework-inspector input[type='range']:hover::-webkit-slider-thumb,
-.workspace-pane input[type='range']:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-  box-shadow: 0 0 0 4px var(--accent-glow);
-}
-
-.rework-inspector input[type='range']:active::-webkit-slider-thumb,
-.workspace-pane input[type='range']:active::-webkit-slider-thumb {
-  transform: scale(1.2);
-  cursor: grabbing;
-  box-shadow: 0 0 0 6px var(--accent-glow);
-}
-
-.rework-inspector input[type='range']:focus-visible::-webkit-slider-thumb,
-.workspace-pane input[type='range']:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--bg-primary), 0 0 0 5px var(--accent);
-}
-
-/* Firefox track, fill and thumb. */
-.rework-inspector input[type='range']::-moz-range-track,
-.workspace-pane input[type='range']::-moz-range-track {
-  height: 6px;
-  border: none;
-  border-radius: 3px;
-  background: var(--bg-control);
-  box-shadow: inset 0 0 0 1px var(--border-color);
-}
-
-.rework-inspector input[type='range']::-moz-range-progress,
-.workspace-pane input[type='range']::-moz-range-progress {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--accent);
-}
-
-.rework-inspector input[type='range']:hover::-moz-range-track,
-.workspace-pane input[type='range']:hover::-moz-range-track {
-  box-shadow: inset 0 0 0 1px var(--text-muted);
-}
-
-.rework-inspector input[type='range']::-moz-range-thumb,
-.workspace-pane input[type='range']::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  box-sizing: border-box;
-  border: 2px solid var(--bg-primary);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-  cursor: ew-resize;
-  transition: transform 0.1s ease, box-shadow 0.15s ease;
-}
-
-.rework-inspector input[type='range']:hover::-moz-range-thumb,
-.workspace-pane input[type='range']:hover::-moz-range-thumb {
-  transform: scale(1.12);
-  box-shadow: 0 0 0 4px var(--accent-glow);
-}
-
-.rework-inspector input[type='range']:active::-moz-range-thumb,
-.workspace-pane input[type='range']:active::-moz-range-thumb {
-  transform: scale(1.2);
-  cursor: grabbing;
-  box-shadow: 0 0 0 6px var(--accent-glow);
-}
-
-.rework-inspector input[type='range']:focus-visible::-moz-range-thumb,
-.workspace-pane input[type='range']:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px var(--bg-primary), 0 0 0 5px var(--accent);
-}
-
-.rework-inspector input[type='range']:disabled,
-.workspace-pane input[type='range']:disabled {
-  opacity: 0.35;
-}
-
-/* Number boxes ------------------------------------------------------------- */
-
-.rework-inspector .number-input,
-.workspace-pane .number-input,
-.rework-inspector input[type='number'],
-.workspace-pane input[type='number'] {
-  height: 32px;
-  min-height: 32px;
-  width: 68px;
-  padding: 4px 6px;
-  font-size: 13px;
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
   text-align: right;
-  flex: 0 0 auto;
 }
 
-.rework-inspector .number-input.number-input-sm,
-.workspace-pane .number-input.number-input-sm {
-  width: 68px;
-  padding: 4px 6px;
-  font-size: 13px;
+.rework-alert,
+.rework-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--size-hairline) solid var(--color-line);
+  border-left: var(--size-indicator) solid var(--color-accent);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
 }
 
-/* Beats `.rework-row .number-input` in terminal.css regardless of load order. */
-.rework-inspector .rework-row .number-input,
-.workspace-pane .rework-row .number-input {
-  width: 68px;
+.rework-hidden-input {
+  display: none;
 }
 
-.rework-inspector .rework-seed .number-input,
-.workspace-pane .rework-seed .number-input {
-  width: 84px;
-}
-
-.rework-inspector .rework-range .number-input,
-.workspace-pane .rework-range .number-input {
-  width: 68px;
-}
-
-/* Text fields, selects ----------------------------------------------------- */
-
-.rework-inspector .text-input,
-.workspace-pane .text-input,
-.rework-inspector input[type='text'],
-.workspace-pane input[type='text'] {
-  height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-}
-
-.rework-inspector select,
-.workspace-pane select,
-.rework-inspector .rework-select,
-.workspace-pane .rework-select {
-  height: 34px;
-  min-height: 34px;
-  padding: 4px 8px;
-  font-size: 13px;
-}
-
-.rework-inspector .rework-select,
-.workspace-pane .rework-select {
-  width: 100%;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* Segmented choice buttons ------------------------------------------------- */
-
-.rework-inspector .rework-choice,
-.workspace-pane .rework-choice {
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.rework-inspector .rework-choice .btn,
-.workspace-pane .rework-choice .btn {
-  flex: 1 1 auto;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
-  font-size: 12px;
-  letter-spacing: 0.04em;
+/* Small caps heading inside a section ("Levels", "Curve", "Quantize"). */
+.tonal-subheading,
+.section-subheading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--size-control-sm);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
-/* Buttons and steppers ----------------------------------------------------- */
-
-.rework-inspector .btn-sm,
-.workspace-pane .btn-sm {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12px;
+.tonal-subheading > :first-child {
+  margin-right: auto;
 }
 
-.rework-inspector .btn-icon-sq,
-.workspace-pane .btn-icon-sq,
-.rework-inspector .slider-nudge-btn,
-.workspace-pane .slider-nudge-btn {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+.badge-filled {
+  padding: 0 var(--space-1);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
 }
 
-.rework-inspector .slider-nudge-btn svg,
-.workspace-pane .slider-nudge-btn svg {
-  width: 14px;
-  height: 14px;
+/* A well that frames a chart or editor. */
+.framed-block {
+  width: 100%;
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
 }
 
-/* The chain (link) button at the end of a row: 32 x 32. */
-.rework-inspector .rework-icon-btn,
-.workspace-pane .rework-icon-btn {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+/* ==========================================================================
+   Fields: number, text, select
+   ========================================================================== */
+
+.number-input,
+.text-input,
+.select-input,
+.rework-select,
+.ws-select,
+input[type='number'],
+input[type='text'],
+select {
+  height: var(--size-control);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.number-input:hover,
+.text-input:hover,
+.select-input:hover,
+.rework-select:hover,
+.ws-select:hover,
+input[type='number']:hover,
+input[type='text']:hover,
+select:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+}
+
+.number-input:focus,
+.text-input:focus,
+.select-input:focus,
+input[type='number']:focus,
+input[type='text']:focus,
+select:focus {
+  border-color: var(--color-line-focus);
+  background-color: var(--color-control);
+}
+
+.number-input:disabled,
+.text-input:disabled,
+input:disabled,
+select:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+::placeholder {
+  color: var(--color-text-3);
+  opacity: 1;
+}
+
+/* Numbers: fixed width, right aligned, no spinners. */
+.number-input,
+input[type='number'] {
+  flex: 0 0 var(--size-number);
+  width: var(--size-number);
+  text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.number-input::-webkit-outer-spin-button,
+.number-input::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.rework-seed .number-input {
+  flex-basis: calc(var(--size-number) + var(--space-6));
+  width: calc(var(--size-number) + var(--space-6));
+}
+
+.rework-text-field {
+  width: 100%;
+}
+
+/* Selects: native list, drawn chevron. */
+.select-input,
+.rework-select,
+.ws-select,
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: var(--space-6);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-3) 50%),
+    linear-gradient(135deg, var(--color-text-3) 50%, transparent 50%);
+  background-position:
+    calc(100% - var(--space-3) - var(--space-1)) 50%,
+    calc(100% - var(--space-3)) 50%;
+  background-size: var(--space-1) var(--space-1);
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.rework-select {
+  flex: 1 1 0;
+  width: 100%;
+}
+
+select option,
+select optgroup {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+select optgroup {
+  color: var(--color-text-3);
+}
+
+.stepper-select {
+  flex: 1 1 auto;
+  width: auto;
+  text-align: left;
+}
+
+/* ==========================================================================
+   Sliders: a 2px rail with a neutral fill and a round thumb.
+   The fill reads --slider-pct, set by the React slider components.
+   ========================================================================== */
+
+input[type='range'],
+.range-slider,
+.range-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: var(--size-control);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: var(--size-rail);
+  border: none;
+  background: linear-gradient(
+    to right,
+    var(--color-text-2) 0%,
+    var(--color-text-2) var(--slider-pct, 0%),
+    var(--color-line-strong) var(--slider-pct, 0%),
+    var(--color-line-strong) 100%
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--size-thumb);
+  height: var(--size-thumb);
+  margin-top: calc((var(--size-rail) - var(--size-thumb)) / 2);
+  border: none;
+  border-radius: var(--radius-round);
+  background-color: var(--color-text);
+  cursor: ew-resize;
+  transition:
+    transform var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+input[type='range']:hover::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--color-text) 0%,
+    var(--color-text) var(--slider-pct, 0%),
+    var(--color-line-focus) var(--slider-pct, 0%),
+    var(--color-line-focus) 100%
+  );
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.17);
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  background-color: var(--color-accent);
+  cursor: grabbing;
+}
+
+input[type='range']:focus-visible {
+  outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 var(--space-half) var(--color-surface),
+    0 0 0 calc(var(--space-half) + var(--size-hairline)) var(--color-accent);
+}
+
+input[type='range']::-moz-range-track {
+  height: var(--size-rail);
+  border: none;
+  background-color: var(--color-line-strong);
+}
+
+input[type='range']::-moz-range-progress {
+  height: var(--size-rail);
+  background-color: var(--color-text-2);
+}
+
+input[type='range']::-moz-range-thumb {
+  width: var(--size-thumb);
+  height: var(--size-thumb);
+  border: none;
+  border-radius: var(--radius-round);
+  background-color: var(--color-text);
+  cursor: ew-resize;
+}
+
+input[type='range']:active::-moz-range-thumb {
+  background-color: var(--color-accent);
+}
+
+input[type='range']:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--size-control);
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.btn:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+}
+
+.btn:active {
+  background-color: var(--color-selected);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* Chosen: lifted in grey. Acid is kept for on / current / focus. */
+.btn.active,
+.btn[aria-pressed='true'] {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-selected);
+  color: var(--color-text);
+  font-weight: var(--weight-strong);
+}
+
+/* The one action a view is about. */
+.btn-primary,
+.btn-primary:hover {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-strong);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-sm {
+  padding: 0 var(--space-2);
+}
+
+.btn-micro,
+.btn-reset,
+.btn-auto-levels,
+.curve-preset-btn,
+.ntone-count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.btn-micro:hover,
+.btn-reset:hover,
+.btn-auto-levels:hover,
+.curve-preset-btn:hover,
+.ntone-count-chip:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+.btn-auto-latch.is-active,
+.btn-auto-latch.is-active:hover {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.header-btn-icon {
+  flex-shrink: 0;
+}
+
+/* Square icon buttons: the link button at the end of a row, steppers. */
+.btn-icon-sq,
+.slider-nudge-btn,
+.rework-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--size-control);
+  width: var(--size-control);
+  height: var(--size-control);
   padding: 0;
-  flex: 0 0 auto;
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text-2);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
-.rework-inspector .rework-icon-btn svg,
-.workspace-pane .rework-icon-btn svg {
-  width: 14px;
-  height: 14px;
+.btn-icon-sq:hover,
+.slider-nudge-btn:hover,
+.rework-icon-btn:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
 }
 
-/* Toggle switches: 22px tall. */
-.rework-inspector .toggle-switch-btn,
-.workspace-pane .toggle-switch-btn {
-  height: 22px;
-  padding: 0 8px 0 3px;
-  gap: 8px;
-  border-radius: 11px;
+.btn-icon-sq svg,
+.slider-nudge-btn svg,
+.rework-icon-btn svg {
+  width: var(--size-icon);
+  height: var(--size-icon);
 }
 
-.rework-inspector .toggle-switch-track,
-.workspace-pane .toggle-switch-track {
-  box-sizing: border-box;
-  width: 32px;
-  height: 16px;
-  border-radius: 8px;
+.btn-dice svg {
+  transition: transform var(--duration) var(--ease);
 }
 
-.rework-inspector .toggle-switch-thumb,
-.workspace-pane .toggle-switch-thumb {
-  width: 12px;
-  height: 12px;
+.btn-dice.rolling svg {
+  transform: rotate(180deg);
 }
 
-.rework-inspector .toggle-switch-btn.is-active .toggle-switch-thumb,
-.workspace-pane .toggle-switch-btn.is-active .toggle-switch-thumb {
-  transform: translateX(16px);
+/* ==========================================================================
+   Segmented groups: one joined strip, the chosen option lifted.
+   ========================================================================== */
+
+.btn-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
-.rework-inspector .toggle-switch-text,
-.workspace-pane .toggle-switch-text {
-  font-size: 11px;
-  width: 26px;
+.rework-choice {
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: var(--space-half);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
 }
 
-/* Colour swatch --------------------------------------------------------- */
-
-.rework-inspector .color-swatch,
-.workspace-pane .color-swatch {
-  width: 32px;
-  height: 32px;
+.rework-choice .btn {
+  flex: 1 1 auto;
+  height: calc(var(--size-control) - 2 * var(--space-half) - 2 * var(--size-hairline));
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-text-2);
 }
 
-.rework-inspector .color-hex-field,
-.workspace-pane .color-hex-field {
-  height: 32px;
-  font-size: 13px;
+.rework-choice .btn:hover {
+  border-color: transparent;
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+.rework-choice .btn.active,
+.rework-choice .btn[aria-pressed='true'] {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-selected);
+  color: var(--color-text);
+}
+
+/* A choice row without a label spans the row. */
+.control-row > .rework-choice:first-child {
+  flex-basis: 100%;
+}
+
+/* ==========================================================================
+   Switch: on is acid.
+   ========================================================================== */
+
+.toggle-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.toggle-switch-btn:hover:not(:disabled) {
+  border-color: var(--color-line-strong);
+}
+
+.toggle-switch-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: calc(var(--size-thumb) * 2 + var(--space-1));
+  height: calc(var(--size-thumb) + var(--space-1));
+  padding: var(--space-half);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface-sunken);
+}
+
+.toggle-switch-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--size-thumb) - var(--space-half));
+  height: calc(var(--size-thumb) - var(--space-half));
+  border-radius: var(--radius-round);
+  background-color: var(--color-text-3);
+  transition:
+    transform var(--duration) var(--ease),
+    background-color var(--duration) var(--ease);
+}
+
+.toggle-switch-led {
+  display: none;
+}
+
+.toggle-switch-text {
+  width: calc(var(--space-6) + var(--space-half));
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  letter-spacing: var(--tracking-caps);
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.toggle-switch-btn.is-active .toggle-switch-track {
+  border-color: var(--color-accent);
+}
+
+.toggle-switch-btn.is-active .toggle-switch-thumb {
+  transform: translateX(calc(var(--size-thumb) + var(--space-half)));
+  background-color: var(--color-accent);
+}
+
+.toggle-switch-btn.is-active .toggle-switch-text {
+  color: var(--color-text);
+}
+
+.toggle-switch-btn.is-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Colour: swatch button and hex field. The user's colour is untouched.
+   ========================================================================== */
+
+.color-swatch {
+  position: relative;
+  flex: 0 0 var(--size-control);
+  width: var(--size-control);
+  height: var(--size-control);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.color-swatch:hover {
+  border-color: var(--color-line-focus);
+}
+
+.color-swatch > input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.color-hex-field {
+  text-transform: lowercase;
 }

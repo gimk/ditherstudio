@@ -8,7 +8,6 @@ import { useLayer } from '../layerEdit';
 import { openSheet } from '../../layout/canvasFirst/uiState';
 import type { StepId } from '../../layout/canvasFirst/uiState';
 import { More } from './More';
-import './pages.css';
 
 export interface ContentStepProps {
   /** Popover mode: only the main controls. Sheet mode (default): the full page. */

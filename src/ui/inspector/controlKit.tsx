@@ -13,7 +13,6 @@
 
 import React from 'react';
 
-import '../styles/controls.css';
 import { useDocumentStore } from '../store/documentStore';
 import {
   DeferredColorInput,
@@ -230,7 +229,7 @@ export const SeedRow: React.FC<{
         title="New seed: a different pattern from the same settings"
         onClick={() => onChange(Math.floor(Math.random() * 100000))}
       >
-        SHUFFLE
+        Shuffle
       </button>
     </div>
   </RowShell>

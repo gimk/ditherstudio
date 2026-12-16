@@ -10,7 +10,6 @@ import { useLayer } from '../layerEdit';
 import { useOpenEditor } from '../links/chainContext';
 import { openSheet } from '../../layout/canvasFirst/uiState';
 import { More } from './More';
-import './pages.css';
 
 export interface DriveStepProps {
   /** Popover mode: only the main rows. Sheet mode (default): the full page. */

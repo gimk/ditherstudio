@@ -1,0 +1,19 @@
+/*
+ * The whole stylesheet, in cascade order. Import this file once (main.tsx).
+ *
+ * tokens   every raw value: colour, type, space, size, motion, layers
+ * base     reset, page defaults, focus ring, scrollbars
+ * controls rows, fields, sliders, buttons, groups, switches, swatches
+ * shell    canvas, floating islands, dock, popover, sheet, page structure
+ * workspace panes, viewport and its overlays, crop, original pane, hover preview
+ * links    the link editor
+ * widgets  curve, levels, ramp, palettes, dither picker, content pieces
+ */
+
+@import './tokens.css';
+@import './base.css';
+@import './controls.css';
+@import './shell.css';
+@import './workspace.css';
+@import './links.css';
+@import './widgets.css';

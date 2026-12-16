@@ -51,53 +51,53 @@ import { ChoiceRow, Hint, RowShell, SliderRow, type ChoiceOption } from './contr
 import { useLayer, useUpdateLayer } from './layerEdit';
 
 const SHAPES: ChoiceOption<ShapeKind>[] = [
-  { value: 'square', label: 'SQUARE', title: 'Filled square: pixelate and mosaic' },
-  { value: 'roundedSquare', label: 'ROUNDED', title: 'Square with rounded corners' },
-  { value: 'circle', label: 'CIRCLE', title: 'The halftone dot' },
-  { value: 'ellipse', label: 'ELLIPSE', title: 'Oval that fills the cell' },
-  { value: 'ring', label: 'RING', title: 'Outlined dot: a hollow circle' },
-  { value: 'line', label: 'LINE', title: 'A stroke across the cell: engraving' },
-  { value: 'cross', label: 'CROSS', title: 'Two bars crossing in the middle' },
-  { value: 'triangle', label: 'TRIANGLE', title: 'Triangle pointing up' },
-  { value: 'diamond', label: 'DIAMOND', title: 'Diamond: a square turned on its corner' },
-  { value: 'star', label: 'STAR', title: 'Star with a set number of points' },
-  { value: 'polygon', label: 'POLYGON', title: 'Regular polygon with a set number of sides' },
+  { value: 'square', label: 'Square', title: 'Filled square: pixelate and mosaic' },
+  { value: 'roundedSquare', label: 'Rounded', title: 'Square with rounded corners' },
+  { value: 'circle', label: 'Circle', title: 'The halftone dot' },
+  { value: 'ellipse', label: 'Ellipse', title: 'Oval that fills the cell' },
+  { value: 'ring', label: 'Ring', title: 'Outlined dot: a hollow circle' },
+  { value: 'line', label: 'Line', title: 'A stroke across the cell: engraving' },
+  { value: 'cross', label: 'Cross', title: 'Two bars crossing in the middle' },
+  { value: 'triangle', label: 'Triangle', title: 'Triangle pointing up' },
+  { value: 'diamond', label: 'Diamond', title: 'Diamond: a square turned on its corner' },
+  { value: 'star', label: 'Star', title: 'Star with a set number of points' },
+  { value: 'polygon', label: 'Polygon', title: 'Regular polygon with a set number of sides' },
 ];
 
 type ContentKind = 'shape' | 'glyphs' | 'images';
 
 const CONTENT_TYPES: ChoiceOption<ContentKind>[] = [
-  { value: 'shape', label: 'SHAPE', title: 'One primitive drawn in every cell' },
-  { value: 'glyphs', label: 'GLYPHS', title: 'A character from a set, drawn in a font' },
-  { value: 'images', label: 'IMAGES', title: 'A photo from your set in every cell: a mosaic' },
+  { value: 'shape', label: 'Shape', title: 'One primitive drawn in every cell' },
+  { value: 'glyphs', label: 'Glyphs', title: 'A character from a set, drawn in a font' },
+  { value: 'images', label: 'Images', title: 'A photo from your set in every cell: a mosaic' },
 ];
 
 const ORDER_OPTIONS = [
   { value: 'coverage' as const, label: 'BY INK (AUTO)', title: 'Sort the set dark → light by measured ink coverage' },
-  { value: 'manual' as const, label: 'AS TYPED', title: 'Keep the characters in the order they are written' },
+  { value: 'manual' as const, label: 'As typed', title: 'Keep the characters in the order they are written' },
 ];
 
 const PICK_OPTIONS: ChoiceOption<ImageContent['pick']>[] = [
   {
     value: 'match',
-    label: 'MATCH COLOR',
+    label: 'Match color',
     title: 'Each cell takes the image whose average colour is nearest the cell colour',
   },
   {
     value: 'choice',
-    label: 'BY CHOICE',
+    label: 'By choice',
     title: 'The Choice property picks an image from the set, in the order below',
   },
 ];
 
 const FIT_OPTIONS: ChoiceOption<ImageContent['fit']>[] = [
-  { value: 'fill', label: 'FILL', title: 'Crop each image to fill its cell' },
-  { value: 'fit', label: 'FIT', title: 'Show the whole image inside its cell' },
+  { value: 'fill', label: 'Fill', title: 'Crop each image to fill its cell' },
+  { value: 'fit', label: 'Fit', title: 'Show the whole image inside its cell' },
 ];
 
 const IMAGE_ORDER_OPTIONS: ChoiceOption<ImageContent['order']>[] = [
-  { value: 'brightness', label: 'BY BRIGHTNESS', title: 'Sort the set dark → light by mean brightness' },
-  { value: 'manual', label: 'AS IMPORTED', title: 'Keep the files in the order they were added' },
+  { value: 'brightness', label: 'By brightness', title: 'Sort the set dark → light by mean brightness' },
+  { value: 'manual', label: 'As imported', title: 'Keep the files in the order they were added' },
 ];
 
 /**

@@ -14,7 +14,7 @@ import React, { useRef } from 'react';
 import { Upload } from 'lucide-react';
 
 import type { FramingFit } from '../../../core/document/types';
-import { useAppStore } from '../../store/appStore';
+import { useAppStore, useUiState } from '../../store/appStore';
 import { IMAGE_ACCEPT_ATTRIBUTE, loadSourceFile } from '../../store/source';
 import { ChoiceRow, type ChoiceOption } from '../../inspector/controlKit';
 import { useDocumentSlice, useUpdateProject } from '../../inspector/layerEdit';
@@ -23,12 +23,11 @@ import { AdjustSection } from '../../inspector/AdjustSection';
 import { CanvasSection } from '../../inspector/CanvasSection';
 import { AccordionProvider } from '../../widgets/CollapsibleSection';
 import { OriginalPane } from '../workspace/OriginalPane';
-import './compare.css';
 
 const FIT_OPTIONS: readonly ChoiceOption<FramingFit>[] = [
-  { value: 'contain', label: 'CONTAIN', title: 'Whole image, letterboxed' },
-  { value: 'cover', label: 'COVER', title: 'Fill the canvas, crop the overflow' },
-  { value: 'stretch', label: 'STRETCH', title: 'Fill the canvas, changing the aspect' },
+  { value: 'contain', label: 'Contain', title: 'Whole image, letterboxed' },
+  { value: 'cover', label: 'Cover', title: 'Fill the canvas, crop the overflow' },
+  { value: 'stretch', label: 'Stretch', title: 'Fill the canvas, changing the aspect' },
 ];
 
 /** The popover: original image, Load image, Fit. */
@@ -39,6 +38,7 @@ export const SourceQuick: React.FC = () => {
 
   const hasImage = useDocumentSlice((project) => project.source.assetId !== '');
   const fit = useDocumentSlice((project) => project.source.framing.fit);
+  const source = useUiState((state) => state.source);
 
   // The same document update SourceSection makes for its Fit row.
   const setFit = (value: FramingFit): void => {
@@ -56,7 +56,7 @@ export const SourceQuick: React.FC = () => {
 
   return (
     <div className="cf-source-quick">
-      <div className="cf-source-box cf-source-box-quick">
+      <div className={`cf-source-box cf-source-box-quick${hasImage ? '' : ' is-empty'}`}>
         <OriginalPane />
       </div>
 
@@ -72,19 +72,28 @@ export const SourceQuick: React.FC = () => {
         }}
       />
 
-      <div className="control-row rework-row">
-        <span className="control-label">{hasImage ? 'Source image' : 'No image loaded'}</span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          title="Load an image from disk (PNG, JPG, WebP, GIF, AVIF)"
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload size={12} /> LOAD IMAGE
-        </button>
-      </div>
+      {hasImage && (
+        <div className="control-row rework-row">
+          <span className="cf-file" title={source?.name}>
+            <span className="cf-file-name">{source?.name || 'Image'}</span>
+            {source && source.width > 0 && (
+              <span className="cf-file-meta">
+                {source.width} × {source.height}
+              </span>
+            )}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title="Load another image from disk (PNG, JPG, WebP, GIF, AVIF)"
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload size={12} /> Replace
+          </button>
+        </div>
+      )}
 
-      <ChoiceRow label="Fit" value={fit} options={FIT_OPTIONS} onChange={setFit} />
+      {hasImage && <ChoiceRow label="Fit" value={fit} options={FIT_OPTIONS} onChange={setFit} />}
     </div>
   );
 };

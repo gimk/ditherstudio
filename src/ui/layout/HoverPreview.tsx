@@ -23,7 +23,6 @@ import type { Color } from '../../render/renderer';
 import { getHoverAnchor, subscribeHoverAnchor, type HoverAnchor } from '../inspector/links/chainContext';
 import { useDocumentSlice } from '../inspector/layerEdit';
 import { Viewport } from './Viewport';
-import '../styles/preview.css';
 
 export const PREVIEW_WIDTH = 300;
 /** The picture's height is the canvas aspect, capped here. */

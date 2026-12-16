@@ -1,0 +1,123 @@
+/*
+ * Design tokens: the only place raw values live.
+ *
+ * Every other stylesheet reads these variables. A colour, a size, a gap or a
+ * duration written as a literal anywhere else is a bug: add a token, or use one.
+ *
+ * The look, "Darkroom":
+ *   - near-black surfaces in three steps, 1px hairlines, square corners
+ *   - one typeface (mono), hierarchy from size, weight, case and colour
+ *   - ONE accent, acid. It marks only what is on, current or focused: the open
+ *     dock tool, the active tab, a switch that is on, the keyboard focus ring.
+ *     Selected options in a group are lifted in grey, not painted acid, so the
+ *     accent keeps its meaning. Colours the user picks are never touched.
+ */
+
+@font-face {
+  font-family: 'JuliaMono';
+  src: url('/fonts/JuliaMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Colour: surfaces, darkest to lightest -------------------------- */
+  --color-canvas: #0a0a0a;          /* behind the artwork */
+  --color-surface: #111111;         /* floating tools, sheet */
+  --color-surface-sunken: #0c0c0c;  /* wells inside a surface: charts, previews */
+  --color-control: #191919;         /* inputs, buttons */
+  --color-control-hover: #222222;
+  --color-selected: #2b2b2b;        /* the chosen option of a group */
+
+  /* ---- Colour: lines --------------------------------------------------- */
+  --color-line: #262626;            /* hairlines, control borders */
+  --color-line-strong: #3a3a3a;     /* hovered borders, slider rails */
+  --color-line-focus: #5a5a5a;      /* focused fields */
+
+  /* ---- Colour: text ---------------------------------------------------- */
+  --color-text: #ededed;            /* values, titles */
+  --color-text-2: #a6a6a6;          /* labels */
+  --color-text-3: #6e6e6e;          /* hints, meta, placeholders */
+  --color-text-disabled: #4a4a4a;
+
+  /* ---- Colour: accent and states --------------------------------------- */
+  --color-accent: #d4ff3a;
+  --color-on-accent: #0a0a0a;
+  --color-accent-soft: rgba(212, 255, 58, 0.12);
+  --color-danger: #ff6b5e;
+  --color-danger-soft: rgba(255, 107, 94, 0.12);
+  --color-danger-line: rgba(255, 107, 94, 0.45);
+  --color-data: #8c8c8c;            /* histogram bars and other neutral data */
+  --color-scrim: rgba(0, 0, 0, 0.6);
+
+  /* ---- Type ------------------------------------------------------------ */
+  --font-mono: 'JuliaMono', 'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-xs: 10px;   /* key caps, chart ticks */
+  --text-sm: 11px;   /* section titles (caps), tabs, hints, meta */
+  --text-md: 12px;   /* body: labels, values, buttons */
+  --text-lg: 13px;   /* brand */
+
+  --leading-tight: 16px;
+  --leading: 18px;
+  --leading-loose: 1.55;
+
+  --weight-regular: 400;
+  --weight-strong: 600;
+
+  --tracking-caps: 0.08em;
+
+  /* ---- Space: a 4px grid ---------------------------------------------- */
+  --space-px: 1px;
+  --space-half: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* ---- Sizes ------------------------------------------------------------ */
+  --size-control: 28px;       /* inputs, buttons, segmented options */
+  --size-control-sm: 22px;    /* inline tools inside cards and charts */
+  --size-control-lg: 36px;    /* dock buttons, full-width actions */
+  --size-icon: 14px;
+  --size-icon-sm: 12px;
+  --size-swatch-sm: 16px;     /* surround swatches in the top bar */
+  --size-thumb: 12px;         /* slider thumb */
+  --size-rail: 2px;           /* slider rail */
+  --size-label: 96px;         /* the label column of a control row */
+  --size-number: 56px;        /* a number field beside a slider */
+  --size-popover: 380px;
+  --size-menu-max: 240px;     /* scrolling lists inside a panel */
+  --size-chart: 84px;         /* histogram height */
+  --size-hairline: 1px;
+  --size-indicator: 2px;      /* tab underline, current-item bar */
+
+  /* ---- Shape and depth -------------------------------------------------- */
+  --radius: 0;
+  --radius-round: 999px;
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5);
+
+  /* ---- Motion ----------------------------------------------------------- */
+  --duration-fast: 90ms;
+  --duration: 140ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---- Layers ----------------------------------------------------------- */
+  --z-canvas-ui: 10;   /* readouts on the canvas */
+  --z-float: 20;       /* top bar, dock */
+  --z-popover: 30;
+  --z-menu: 40;        /* menus and pickers inside a popover */
+  --z-overlay: 50;     /* hover preview, drag feedback */
+
+  /* ---- Layout ----------------------------------------------------------- */
+  --inset-float: var(--space-3);   /* distance of floating tools from the window edge */
+  --pad-panel: var(--space-4);     /* inner padding of popovers and the sheet */
+  --gap-rows: var(--space-2);      /* between control rows */
+  --gap-sections: var(--space-6);  /* between titled sections */
+}

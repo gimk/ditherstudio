@@ -167,7 +167,7 @@ export const ChainColumn: React.FC<{
         className="btn btn-sm rl-add-step"
         onClick={() => setCatalogAt(catalogAt === chain.steps.length ? null : chain.steps.length)}
       >
-        <Plus size={12} aria-hidden /> ADD STEP
+        <Plus size={12} aria-hidden /> Add step
       </button>
       {top && editor.target !== 'derived' && chain.output.kind !== 'direct' && (
         <>

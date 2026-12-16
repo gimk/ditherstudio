@@ -324,27 +324,6 @@ export const DeferredColorInput: React.FC<{
 };
 
 /**
- * A numbered rule across the sidebar — `01 · CONTENT MODE`, and so on.
- *
- * The sidebar is one continuous column in both UI modes now, so the step
- * numbers are the only thing saying where you are in the walkthrough. Nine
- * hand-written copies of this markup is how one of them ends up numbered
- * wrong, so both modes render it from here.
- */
-export const WorkflowStep: React.FC<{
-  n: string;
-  label: string;
-  /** Anchor for the sidebar rail to scroll to. */
-  anchorRef?: React.Ref<HTMLDivElement>;
-}> = ({ n, label, anchorRef }) => (
-  <div className="sidebar-workflow-title" ref={anchorRef}>
-    <span className="sidebar-workflow-step">{n}</span>
-    <span className="sidebar-workflow-label">{label}</span>
-    <div className="sidebar-workflow-line" />
-  </div>
-);
-
-/**
  * One flat list, ordered darken -> lighten -> contrast -> comparative ->
  * component, and subtle to extreme inside each of those runs.
  *
@@ -484,6 +463,6 @@ export const AutoResToggle: React.FC<{
         : `AUTO is off: the ${noun} is whatever you set. Click to let it be solved automatically.`
     }
   >
-    AUTO
+    Auto
   </button>
 );

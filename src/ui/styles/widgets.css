@@ -1,0 +1,607 @@
+/*
+ * Widgets: the curve and levels editors, the gradient ramp, palettes, the dither
+ * picker, quantize chips, and the content section's pieces (charsets, image set,
+ * custom channels). Reads tokens.css only.
+ */
+
+/* ==========================================================================
+   Charts: curve and histogram
+   ========================================================================== */
+
+.curve-graph,
+.histogram-frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.curve-graph {
+  aspect-ratio: 1 / 1;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.curve-graph.is-dragging {
+  cursor: grabbing;
+}
+
+.curve-graph > svg,
+.histogram-frame > svg {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+.curve-graph > svg {
+  height: 100%;
+}
+
+.histogram-frame > svg {
+  height: var(--size-chart);
+}
+
+/* A framed chart fills its well; the well already has the border. */
+.framed-block > .curve-graph,
+.framed-block > .histogram-frame {
+  border: none;
+}
+
+.curve-axis-scale,
+.histogram-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-1);
+}
+
+.curve-axis-scale,
+.curve-point-count,
+.histogram-readout {
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.curve-readout,
+.histogram-note {
+  color: var(--color-text);
+  font-size: var(--text-xs);
+}
+
+.curve-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.levels-handle {
+  cursor: ew-resize;
+}
+
+/* ==========================================================================
+   Gradient ramp (N-tone)
+   ========================================================================== */
+
+.ntone-gradient-preview {
+  position: relative;
+  width: 100%;
+  height: var(--size-control);
+  overflow: hidden;
+  border: var(--size-hairline) solid var(--color-line-strong);
+}
+
+.ntone-gradient-stops-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ntone-gradient-stop-tick,
+.ntone-gradient-boundary-tick {
+  position: absolute;
+  top: 0;
+  width: var(--size-hairline);
+  height: 100%;
+  background-color: var(--color-text);
+  box-shadow: 0 0 0 var(--size-hairline) var(--color-scrim);
+  pointer-events: auto;
+}
+
+.ntone-count-row,
+.ntone-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ntone-toolbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.ntone-count-controls,
+.ntone-chip-group,
+.ntone-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ntone-stops-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ntone-stop-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.ntone-stop-card:hover {
+  border-color: var(--color-line-strong);
+}
+
+.ntone-stop-header,
+.ntone-stop-weight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ntone-stop-info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ntone-stop-badge {
+  min-width: var(--space-4);
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.ntone-stop-label {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.ntone-stop-pct,
+.ntone-weight-label,
+.ntone-weight-value {
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+}
+
+.ntone-weight-label {
+  min-width: var(--space-8);
+}
+
+.ntone-weight-value {
+  min-width: var(--space-5);
+  text-align: right;
+}
+
+.ntone-stop-weight {
+  flex: 1 1 auto;
+}
+
+/* ==========================================================================
+   Palettes
+   ========================================================================== */
+
+.palette-dropdown-btn,
+.palette-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.palette-dropdown-btn {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+}
+
+.palette-row-btn {
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.palette-dropdown-btn:hover,
+.palette-row-btn:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+}
+
+.palette-dropdown-btn-left,
+.palette-row-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.palette-dropdown-btn-right,
+.palette-row-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.palette-dropdown-btn-title,
+.palette-row-title {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-swatches-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-half);
+  flex-shrink: 0;
+}
+
+.palette-swatch-cell {
+  width: var(--space-2);
+  height: var(--space-3);
+  border: var(--size-hairline) solid var(--color-scrim);
+}
+
+.palette-count-badge,
+.palette-swatch-overflow {
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+}
+
+.palette-chevron {
+  color: var(--color-text-3);
+  transition: transform var(--duration) var(--ease);
+}
+
+.palette-check-icon {
+  color: var(--color-accent);
+}
+
+.palette-dropdown-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: var(--size-menu-max);
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.palette-dropdown-group,
+.palette-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+}
+
+.palette-group-header {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.palette-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.palette-action-text {
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-loose);
+}
+
+/* ==========================================================================
+   Dither picker
+   ========================================================================== */
+
+.dither-family-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.dither-family-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.dither-family-tab:hover {
+  border-color: var(--color-line-strong);
+  color: var(--color-text);
+}
+
+.dither-family-tab.active,
+.dither-family-tab.is-active,
+.dither-family-tab[aria-pressed='true'] {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-selected);
+  color: var(--color-text);
+}
+
+.dither-algo-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  max-height: var(--size-menu-max);
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.dither-algo-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: none;
+  border-left: var(--size-indicator) solid transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.dither-algo-row-btn:hover {
+  background-color: var(--color-control-hover);
+}
+
+.dither-algo-row-btn.active,
+.dither-algo-row-btn.is-active,
+.dither-algo-row-btn[aria-pressed='true'] {
+  border-left-color: var(--color-accent);
+  background-color: var(--color-selected);
+}
+
+.dither-algo-row-left,
+.dither-inspector-title-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dither-algo-row-name,
+.dither-inspector-title {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dither-algo-row-badge,
+.dither-inspector-badge,
+.dither-inspector-counter,
+.dither-inspector-tag,
+.dither-param-deck-count {
+  flex-shrink: 0;
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.dither-inspector-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.dither-inspector-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.dither-inspector-desc {
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-loose);
+}
+
+.dither-inspector-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dither-param-deck {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+}
+
+.dither-param-deck-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+}
+
+/* ==========================================================================
+   Quantize
+   ========================================================================== */
+
+.quantize-chip-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--space-8), 1fr));
+  gap: var(--space-1);
+}
+
+.quantize-chip {
+  height: var(--size-control-sm);
+  padding: 0 var(--space-1);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.quantize-chip:hover {
+  border-color: var(--color-line-strong);
+  color: var(--color-text);
+}
+
+.quantize-chip.active,
+.quantize-chip.is-active,
+.quantize-chip[aria-pressed='true'] {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-selected);
+  color: var(--color-text);
+}
+
+/* ==========================================================================
+   Content section pieces
+   ========================================================================== */
+
+/* Character set presets: a sample of the glyphs, and the set's name. */
+.rework-charsets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.rework-charset-btn {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-half);
+  height: auto;
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  text-align: left;
+}
+
+.rework-charset-sample {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.rework-charset-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rework-charset-btn:hover .rework-charset-name,
+.rework-charset-btn.active .rework-charset-name {
+  color: var(--color-text-2);
+}
+
+/* The image set: a drop zone with its actions. */
+.rework-images {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--size-hairline) dashed var(--color-line-strong);
+}
+
+.rework-images.is-dragging {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+}
+
+.rework-images-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* A custom channel: a framed group of rows. */
+.rework-channel {
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+}
+
+.dither-param-deck-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}

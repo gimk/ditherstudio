@@ -14,7 +14,7 @@ export const DitherSwatchIcon: React.FC<DitherSwatchIconProps> = ({
   className = '',
   active = false,
 }) => {
-  const color = active ? 'var(--accent)' : 'currentColor';
+  const color = active ? 'var(--color-accent)' : 'currentColor';
   const opacity = active ? 1 : 0.8;
 
   switch (type) {

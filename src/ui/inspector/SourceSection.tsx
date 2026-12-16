@@ -119,7 +119,7 @@ export const SourceSection: React.FC = () => {
               app.ui.update((state) => ({ ...state, cropEditing: false }));
             }}
           >
-            RESET
+            Reset
           </button>
         </div>
       </div>
@@ -128,9 +128,9 @@ export const SourceSection: React.FC = () => {
         label="Fit"
         value={framed.fit}
         options={[
-          { value: 'contain', label: 'CONTAIN', title: 'Whole image, letterboxed' },
-          { value: 'cover', label: 'COVER', title: 'Fill the canvas, crop the overflow' },
-          { value: 'stretch', label: 'STRETCH', title: 'Fill the canvas, changing the aspect' },
+          { value: 'contain', label: 'Contain', title: 'Whole image, letterboxed' },
+          { value: 'cover', label: 'Cover', title: 'Fill the canvas, crop the overflow' },
+          { value: 'stretch', label: 'Stretch', title: 'Fill the canvas, changing the aspect' },
         ]}
         onChange={(fit) => patchFraming({ fit })}
       />

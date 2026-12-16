@@ -15,7 +15,7 @@ const QUANTIZE_PRESETS: { label: string; value: number; title: string }[] = [
   { label: '32', value: 32, title: '32 Levels — 5-bit Depth' },
   { label: '64', value: 64, title: '64 Levels — 6-bit Posterization' },
   { label: '128', value: 128, title: '128 Levels — 7-bit Semi-continuous' },
-  { label: 'MAX', value: 256, title: 'Max (256 Levels — Continuous Tone)' },
+  { label: 'Max', value: 256, title: 'Max (256 Levels — Continuous Tone)' },
 ];
 
 export const QuantizeLevelsControl: React.FC<QuantizeLevelsControlProps> = ({
@@ -65,7 +65,7 @@ export const QuantizeLevelsControl: React.FC<QuantizeLevelsControlProps> = ({
             onClick={() => onChange(0)}
             title="Reset Quantization Depth to Max"
           >
-            RESET
+            Reset
           </button>
         )}
       </div>

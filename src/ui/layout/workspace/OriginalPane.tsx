@@ -157,7 +157,7 @@ export const OriginalPane: React.FC = () => {
             </div>
             <div className="ws-stage-overlay">
               <button type="button" className="btn btn-sm" title="Fit the image in the pane" onClick={() => setView(FIT)}>
-                <Maximize2 size={12} /> FIT
+                <Maximize2 size={12} /> Fit
               </button>
               <span className="ws-stage-readout">
                 {Math.round(view.zoom * 100)}% of fit · {sourceName}
@@ -166,13 +166,13 @@ export const OriginalPane: React.FC = () => {
           </>
         ) : (
           <div className="ws-empty">
-            <ImagePlus size={28} />
+            <ImagePlus size={20} className="ws-empty-icon" />
             <strong>{assetId && status === 'loading' ? 'Loading image…' : 'No image yet'}</strong>
             {message && status === 'error' && <span className="ws-error">{message}</span>}
-            <button type="button" className="btn btn-sm" onClick={() => inputRef.current?.click()}>
-              <Upload size={12} /> Load image
+            <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>
+              <Upload size={14} /> Choose image
             </button>
-            <span className="ws-hint">or drop / paste an image</span>
+            <span className="ws-hint">or drop or paste one here</span>
           </div>
         )}
       </div>

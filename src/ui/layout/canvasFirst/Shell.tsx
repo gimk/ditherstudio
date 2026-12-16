@@ -20,8 +20,6 @@ import { Popover } from './Popover';
 import { Sheet } from './Sheet';
 import { setInteracting, useShell } from './uiState';
 import { useShellShortcuts } from './shortcuts';
-import './canvasFirst.css';
-import '../../styles/darkroom.css';
 
 export const Shell: React.FC = () => {
   const interacting = useShell((state) => state.interacting);

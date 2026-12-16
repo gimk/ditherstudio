@@ -16,6 +16,8 @@ export interface PaneProps {
   /** The Original option is disabled for the only output pane. */
   originalDisabled: boolean;
   canClose: boolean;
+  /** The header is shown only when the view is split; a lone output needs none. */
+  showHeader?: boolean;
   onKind: (kind: PaneKind) => void;
   onSplit: (direction: SplitDirection) => void;
   onClose: () => void;
@@ -30,6 +32,7 @@ export const Pane: React.FC<PaneProps> = ({
   outputDisabled,
   originalDisabled,
   canClose,
+  showHeader = true,
   onKind,
   onSplit,
   onClose,
@@ -38,6 +41,7 @@ export const Pane: React.FC<PaneProps> = ({
   children,
 }) => (
   <section className="ws-pane">
+    {showHeader && (
     <header className="ws-pane-header">
       <select
         className="ws-select"
@@ -89,6 +93,7 @@ export const Pane: React.FC<PaneProps> = ({
         </button>
       )}
     </header>
+    )}
     <div className="ws-pane-body">{children}</div>
   </section>
 );

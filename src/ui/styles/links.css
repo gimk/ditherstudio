@@ -1,0 +1,905 @@
+/*
+ * The link editor: the summary of a link, the chain of step cards, the source
+ * and step pickers, the formula editor, and knobs. Reads tokens.css only.
+ */
+
+/* ==========================================================================
+   Summary: a linked property's value, as a button
+   ========================================================================== */
+
+.rl-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.rl-summary:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control-hover);
+}
+
+.rl-summary.is-open {
+  border-color: var(--color-line-focus);
+  background-color: var(--color-selected);
+}
+
+/* The dot says "this value is linked": the one accent in the row. */
+.rl-summary-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: var(--radius-round);
+  background-color: var(--color-accent);
+  font-size: 0;
+}
+
+.rl-summary-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-summary-arrow {
+  color: var(--color-text-3);
+}
+
+.rl-summary-seg {
+  white-space: nowrap;
+}
+
+.rl-summary-seg.is-disabled {
+  color: var(--color-text-3);
+  text-decoration: line-through;
+}
+
+.rl-summary-grad {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+}
+
+.rl-summary-swatch {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line-strong);
+}
+
+.rl-summary-chev {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-3);
+  transition: transform var(--duration) var(--ease);
+}
+
+.rl-summary.is-open .rl-summary-chev {
+  transform: rotate(180deg);
+}
+
+/* ==========================================================================
+   Editor frame
+   ========================================================================== */
+
+.rl-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.rl-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Steps / Formula: a small segmented switch. */
+.rl-tabs {
+  display: flex;
+  gap: 0;
+  padding: var(--space-half);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.rl-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: calc(var(--size-control-sm) - 2 * var(--space-half));
+  padding: 0 var(--space-2);
+  border: var(--size-hairline) solid transparent;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.rl-tab:hover {
+  color: var(--color-text);
+}
+
+.rl-tab.is-active {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-selected);
+  color: var(--color-text);
+}
+
+.rl-warn-dot {
+  display: inline-block;
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: var(--radius-round);
+  background-color: var(--color-danger);
+}
+
+.rl-unlink-btn {
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+}
+
+.rl-unlink-btn:hover {
+  border-color: var(--color-line);
+  color: var(--color-text);
+}
+
+/* ==========================================================================
+   Chain
+   ========================================================================== */
+
+.rl-column {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The line between two cards, with an insert button on hover. */
+.rl-connector {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--space-4);
+}
+
+.rl-connector::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--size-hairline);
+  background-color: var(--color-line-strong);
+}
+
+.rl-connector.is-static {
+  height: var(--space-2);
+}
+
+.rl-insert {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-4);
+  padding: 0;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface);
+  color: var(--color-text-2);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.rl-connector:hover .rl-insert,
+.rl-connector.is-open .rl-insert,
+.rl-insert:focus-visible {
+  opacity: 1;
+}
+
+.rl-insert:hover {
+  border-color: var(--color-line-focus);
+  color: var(--color-text);
+}
+
+/* ---- Card -------------------------------------------------------------- */
+
+.rl-card {
+  position: relative;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface);
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.rl-card:hover,
+.rl-card:focus-within {
+  border-color: var(--color-line-strong);
+}
+
+.rl-card:focus-visible {
+  border-color: var(--color-line-focus);
+}
+
+.rl-card.is-disabled .rl-card-title {
+  color: var(--color-text-3);
+  text-decoration: line-through;
+}
+
+.rl-card.is-disabled .rl-card-body,
+.rl-card.is-disabled .rl-hist {
+  opacity: 0.45;
+}
+
+.rl-card.has-error {
+  border-color: var(--color-danger-line);
+}
+
+.rl-card.is-drop-before {
+  box-shadow: inset 0 var(--size-indicator) 0 var(--color-accent);
+}
+
+.rl-card.is-drop-after {
+  box-shadow: inset 0 calc(var(--size-indicator) * -1) 0 var(--color-accent);
+}
+
+.rl-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
+.rl-handle {
+  display: inline-flex;
+  color: var(--color-text-3);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.rl-card:hover .rl-handle,
+.rl-card:focus-within .rl-handle {
+  opacity: 1;
+}
+
+.rl-card-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-2);
+}
+
+.rl-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The source card's name opens the source picker. */
+.rl-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-1);
+  margin-left: calc(var(--space-1) * -1);
+  border: var(--size-hairline) solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.rl-name-btn:hover {
+  border-color: var(--color-line-strong);
+  background-color: var(--color-control);
+}
+
+.rl-card-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.rl-card:hover .rl-card-tools,
+.rl-card:focus-within .rl-card-tools,
+.rl-card.is-disabled .rl-card-tools {
+  opacity: 1;
+}
+
+.rl-tool,
+.rl-dots,
+.rl-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  padding: 0;
+  border: var(--size-hairline) solid transparent;
+  background: transparent;
+  color: var(--color-text-3);
+  font-size: var(--text-md);
+  line-height: 1;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.rl-tool:hover,
+.rl-dots:hover,
+.rl-x:hover {
+  background-color: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+.rl-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.rl-card-error {
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--size-hairline) solid var(--color-danger-line);
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+/* A step's value distribution: neutral bars on a sunken strip. */
+.rl-hist {
+  display: block;
+  width: 100%;
+  height: var(--space-6);
+  border-top: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.rl-hist.is-dim {
+  opacity: 0.4;
+}
+
+.rl-hist-base {
+  stroke: var(--color-line-strong);
+  stroke-width: 1;
+}
+
+.rl-hist-bars {
+  fill: var(--color-data);
+}
+
+/* ---- Parameters inside a card ------------------------------------------ */
+
+.rl-param,
+.rl-pair {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+}
+
+.rl-param.is-bare {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.rl-param-label {
+  flex: 0 0 calc(var(--size-label) - var(--space-4));
+  min-width: 0;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+}
+
+.rl-param .control-input-wrapper {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.rl-arrow,
+.rl-unit {
+  flex-shrink: 0;
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+}
+
+/* A parameter that reads a knob. */
+.rl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+.rl-chip:hover {
+  border-color: var(--color-line-focus);
+}
+
+.rl-chip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-chip-value {
+  flex-shrink: 0;
+  color: var(--color-text-2);
+}
+
+.rl-select-btn {
+  justify-content: space-between;
+  flex: 1 1 0;
+}
+
+.rl-wide-btn,
+.rl-add-step,
+.rl-knob-delete {
+  width: 100%;
+}
+
+.rl-add-step {
+  margin-top: var(--space-2);
+  border-style: dashed;
+  border-color: var(--color-line-strong);
+  background-color: transparent;
+  color: var(--color-text-2);
+}
+
+.rl-add-step:hover {
+  border-style: solid;
+  color: var(--color-text);
+}
+
+.rl-curve,
+.rl-tuning,
+.rl-knob-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.rl-sub-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control-sm);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+}
+
+.rl-sub-toggle:hover {
+  color: var(--color-text);
+}
+
+.rl-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: var(--size-hairline) solid var(--color-line-strong);
+}
+
+.rl-gradient-bar {
+  height: var(--space-3);
+  border: var(--size-hairline) solid var(--color-line);
+}
+
+.rl-mode-switch,
+.rl-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.rl-mode-btn {
+  flex: 1 1 0;
+}
+
+.rl-preset {
+  height: var(--size-control-sm);
+  font-size: var(--text-sm);
+}
+
+.rl-hint,
+.rl-custom {
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-loose);
+}
+
+.rl-custom-code {
+  padding: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- Menus ------------------------------------------------------------- */
+
+.rl-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-menu);
+  min-width: calc(var(--size-label) * 1.75);
+  padding: var(--space-1);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.rl-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+.rl-menu-item:hover {
+  background-color: var(--color-control-hover);
+}
+
+/* ==========================================================================
+   Pickers: sources and steps
+   ========================================================================== */
+
+.rl-picker {
+  display: flex;
+  flex-direction: column;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.rl-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--size-control);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-bottom: var(--size-hairline) solid var(--color-line);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.rl-picker-search {
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: none;
+  border-bottom: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+.rl-picker-search:hover,
+.rl-picker-search:focus {
+  border-color: var(--color-line);
+  background-color: var(--color-surface-sunken);
+}
+
+.rl-picker-scroll {
+  max-height: var(--size-menu-max);
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+}
+
+.rl-picker-empty {
+  padding: var(--space-3) var(--space-2);
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+}
+
+.rl-picker-title {
+  display: block;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.rl-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-left: var(--size-indicator) solid transparent;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+}
+
+.rl-picker-item.is-cursor,
+.rl-picker-item:hover:not(:disabled) {
+  background-color: var(--color-control-hover);
+}
+
+.rl-picker-item.is-current {
+  border-left-color: var(--color-accent);
+}
+
+.rl-picker-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rl-picker-icon {
+  margin-top: var(--space-half);
+  color: var(--color-text-2);
+}
+
+.rl-picker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rl-picker-name {
+  font-size: var(--text-md);
+}
+
+.rl-picker-desc {
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+/* ==========================================================================
+   Formula editor
+   ========================================================================== */
+
+.rl-formula {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rl-formula-box {
+  position: relative;
+  border: var(--size-hairline) solid var(--color-line);
+  background-color: var(--color-surface-sunken);
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.rl-formula-box:focus-within {
+  border-color: var(--color-line-focus);
+}
+
+.rl-formula-box.has-error {
+  border-color: var(--color-danger-line);
+}
+
+.rl-formula-backdrop,
+.rl-formula-input {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: var(--leading);
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.rl-formula-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+
+.rl-formula-err {
+  background-color: var(--color-danger-soft);
+  color: transparent;
+  text-decoration: underline wavy var(--color-danger);
+  text-underline-offset: var(--space-half);
+}
+
+.rl-formula-input {
+  position: relative;
+  display: block;
+  min-height: calc(var(--leading) * 3 + var(--space-4));
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  caret-color: var(--color-accent);
+  resize: vertical;
+  user-select: text;
+}
+
+.rl-completions {
+  max-height: var(--size-menu-max);
+  overflow-y: auto;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.rl-completion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+.rl-completion.is-cursor,
+.rl-completion:hover {
+  background-color: var(--color-control-hover);
+}
+
+.rl-completion-label {
+  font-weight: var(--weight-strong);
+}
+
+.rl-completion-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rl-completion-kind {
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.rl-formula-errors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.rl-formula-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+.rl-fix-btn {
+  height: var(--size-control-sm);
+  border-color: var(--color-danger-line);
+  font-size: var(--text-sm);
+}
+
+.rl-formula-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rl-formula-hint {
+  color: var(--color-text-3);
+  font-size: var(--text-sm);
+}
+
+/* ==========================================================================
+   Knobs
+   ========================================================================== */
+
+.rl-knob-wrap {
+  position: relative;
+}
+
+.rl-knob-label {
+  cursor: text;
+}
+
+.rl-knob-name-input {
+  flex: 0 0 var(--size-label);
+  width: var(--size-label);
+}
+
+.rl-handle-grip {
+  display: inline-flex;
+  align-items: center;
+  cursor: grab;
+}
+
+.rl-handle-grip:active {
+  cursor: grabbing;
+}
+
+.rl-sub-head {
+  display: flex;
+  align-items: center;
+}
+
+.rl-picker-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.rl-picker-group + .rl-picker-group {
+  margin-top: var(--space-2);
+}

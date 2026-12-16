@@ -8,6 +8,7 @@
  */
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, X } from 'lucide-react';
 
 import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
@@ -16,7 +17,7 @@ import { LooksGrid } from '../../inspector/RecipeBar';
 import { SourceQuick } from './SourceViews';
 import { closePopover, openSheet, useShell, type PopoverId } from './uiState';
 
-const POPOVER_WIDTH = 400;
+const POPOVER_WIDTH = 380;
 const WINDOW_MARGIN = 8;
 const DOCK_GAP = 12;
 
@@ -65,6 +66,18 @@ function placeAbove(id: PopoverId): Place | null {
   };
 }
 
+/** "1 Grid" → a dim step number, then the name. */
+export const StepTitle: React.FC<{ text: string }> = ({ text }) => {
+  const match = /^(\d) (.+)$/.exec(text);
+  if (!match) return <>{text}</>;
+  return (
+    <>
+      <span className="cf-step-num">{match[1]}</span>
+      {match[2]}
+    </>
+  );
+};
+
 export const Popover: React.FC = () => {
   const popover = useShell((state) => state.popover);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -106,16 +119,19 @@ export const Popover: React.FC = () => {
       style={place ? { left: place.left, bottom: place.bottom } : { visibility: 'hidden' }}
     >
       <div className="cf-popover-head">
-        <span className="cf-popover-title">{TITLES[popover]}</span>
-        <button type="button" className="btn cf-icon-btn" aria-label="Close" onClick={closePopover}>
-          ×
+        <span className="cf-popover-title">
+          <StepTitle text={TITLES[popover]} />
+        </span>
+        <button type="button" className="cf-icon-btn" aria-label="Close" title="Close (Esc)" onClick={closePopover}>
+          <X size={14} />
         </button>
       </div>
       <div className="cf-popover-body rework-inspector-body">{renderBody(popover)}</div>
       {popover !== 'looks' && (
         <div className="cf-popover-foot">
-          <button type="button" className="btn" onClick={() => openSheet(popover)}>
-            All settings →
+          <button type="button" className="cf-link-btn" onClick={() => openSheet(popover)}>
+            All {TITLES[popover].replace(/^\d /, '').toLowerCase()} settings
+            <ArrowRight size={12} />
           </button>
         </div>
       )}

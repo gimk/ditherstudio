@@ -226,7 +226,7 @@ export const ChannelsControls: React.FC = () => {
         title="Add a derived channel: a named value any link can read"
         onClick={addChannel}
       >
-        <Plus size={12} /> ADD CHANNEL
+        <Plus size={12} /> Add channel
       </button>
     </>
   );

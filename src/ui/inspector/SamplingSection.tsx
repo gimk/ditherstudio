@@ -13,8 +13,8 @@ import { useLayer, useUpdateLayer } from './layerEdit';
 import type { SamplingMode } from '../../core/document/types';
 
 const MODES = [
-  { value: 'area' as const, label: 'AREA', title: 'Average over the whole cell footprint' },
-  { value: 'center' as const, label: 'CENTER', title: 'The single pixel at the cell center' },
+  { value: 'area' as const, label: 'Area', title: 'Average over the whole cell footprint' },
+  { value: 'center' as const, label: 'Center', title: 'The single pixel at the cell center' },
 ];
 
 export const SamplingControls: React.FC = () => {

@@ -4,7 +4,7 @@ import type { BlendMode } from '../../core/document/types';
 import type { InstanceBuffer } from '../../core/instances/types';
 import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
 import { Renderer, type Color, type ImageSetTextures } from '../../render/renderer';
-import { fitView, panBy, worldToScreen, zoomAt, zoomPercent, type View } from '../../render/viewport';
+import { fitView, panBy, worldToScreen, zoomAt, type View } from '../../render/viewport';
 
 /**
  * Where the content (the output) sits on screen, in CSS pixels from the top-left
@@ -58,12 +58,14 @@ export interface ViewportProps {
   background?: Color;
   /** No source yet: no instances, and the hint instead. */
   empty?: boolean;
-  /** Hint shown while `empty`. */
-  emptyHint?: string;
+  /** What shows while `empty`: the start screen. */
+  emptyContent?: React.ReactNode;
   /** A stage of the engine refused to run; the last good frame stays visible. */
   banner?: string | null;
-  /** Bottom-left readout: cells and per-stage timings. */
+  /** Readout beside the zoom: cells and the frame's cost. */
   status?: string | null;
+  /** Tooltip of the readout: the cost of each stage. */
+  statusDetail?: string | null;
   /** Called when the content moves or resizes on screen (pan, zoom, fit, resize). */
   onContentRect?: (rect: ContentRect) => void;
   /**
@@ -88,9 +90,10 @@ export const Viewport: React.FC<ViewportProps> = ({
   backgroundCount = 0,
   background = DEFAULT_BACKGROUND,
   empty = false,
-  emptyHint,
+  emptyContent,
   banner = null,
   status = null,
+  statusDetail = null,
   preview = false,
   onContentRect,
 }) => {
@@ -105,6 +108,9 @@ export const Viewport: React.FC<ViewportProps> = ({
   const viewRef = useRef<View>(fitView(contentWidth, contentHeight, 1, 1));
   const fitRef = useRef<() => void>(() => {});
   const fittedRef = useRef(false);
+  // True while the view is the fitted one. A resize then refits (the sheet opening,
+  // the window changing size); a pan or zoom by the user turns it off.
+  const autoFitRef = useRef(true);
 
   const [zoomText, setZoomText] = useState('100%');
   const [error, setError] = useState<string | null>(null);
@@ -124,11 +130,8 @@ export const Viewport: React.FC<ViewportProps> = ({
     rendererRef.current = renderer;
 
     const updateZoomText = () => {
-      const size = sizeRef.current;
-      const content = contentRef.current;
-      if (size.width <= 0 || size.height <= 0) return;
-      const percent = zoomPercent(viewRef.current, content.width, content.height, size.width, size.height);
-      setZoomText(`${percent}%`);
+      // Real scale: 100% is one output pixel per screen pixel, as in any image editor.
+      setZoomText(`${Math.round(viewRef.current.zoom * 100)}%`);
     };
 
     // The content's corners on screen, for the compare overlay. Same maths as the
@@ -155,12 +158,42 @@ export const Viewport: React.FC<ViewportProps> = ({
       reportContentRect();
     };
 
+    // Floating tools cover the edges of the canvas. The stylesheet says by how
+    // much (--fit-inset-*), and the fitted view keeps the content clear of them.
+    const readInsets = () => {
+      const style = getComputedStyle(canvas);
+      const read = (name: string) => {
+        const value = parseFloat(style.getPropertyValue(name));
+        return Number.isFinite(value) ? value : 0;
+      };
+      return {
+        top: read('--fit-inset-top'),
+        right: read('--fit-inset-right'),
+        bottom: read('--fit-inset-bottom'),
+        left: read('--fit-inset-left'),
+      };
+    };
+
     const fit = () => {
       const size = sizeRef.current;
       const content = contentRef.current;
       if (size.width <= 0 || size.height <= 0) return;
       if (content.width <= 0 || content.height <= 0) return;
-      applyView(fitView(content.width, content.height, size.width, size.height));
+      const inset = readInsets();
+      const usableW = size.width - inset.left - inset.right;
+      const usableH = size.height - inset.top - inset.bottom;
+      // A pane too small for the insets fits the whole pane instead.
+      const clear = usableW > size.width / 2 && usableH > size.height / 2;
+      const view = clear
+        ? fitView(content.width, content.height, usableW, usableH)
+        : fitView(content.width, content.height, size.width, size.height);
+      if (clear) {
+        // Centre the content in the clear area rather than in the whole pane.
+        view.centerX -= (inset.left - inset.right) / 2 / view.zoom;
+        view.centerY -= (inset.top - inset.bottom) / 2 / view.zoom;
+      }
+      autoFitRef.current = true;
+      applyView(view);
     };
     fitRef.current = fit;
 
@@ -174,8 +207,8 @@ export const Viewport: React.FC<ViewportProps> = ({
       sizeRef.current = { width, height };
       renderer.resize(width, height, dpr);
 
-      // First real size: show all the content, once.
-      if (!fittedRef.current) {
+      // First real size, or a resize while the view is fitted: show all the content.
+      if (!fittedRef.current || autoFitRef.current) {
         fittedRef.current = true;
         fit();
       }
@@ -202,6 +235,7 @@ export const Viewport: React.FC<ViewportProps> = ({
       const factor = Math.exp(-event.deltaY * unit * speed);
       if (!Number.isFinite(factor) || factor <= 0) return;
 
+      autoFitRef.current = false;
       applyView(zoomAt(viewRef.current, x, y, factor, size.width, size.height));
     };
 
@@ -227,6 +261,7 @@ export const Viewport: React.FC<ViewportProps> = ({
       lastY = event.clientY;
       if (dx === 0 && dy === 0) return;
 
+      autoFitRef.current = false;
       applyView(panBy(viewRef.current, dx, dy));
     };
 
@@ -308,11 +343,7 @@ export const Viewport: React.FC<ViewportProps> = ({
     <div className="rework-viewport">
       <canvas ref={canvasRef} className="rework-viewport-canvas" />
 
-      {empty && !error && (
-        <div className="rework-viewport-empty" role="status">
-          {emptyHint ?? 'Drop an image, paste, or use Load image'}
-        </div>
-      )}
+      {empty && !error && emptyContent && <div className="rework-viewport-empty">{emptyContent}</div>}
 
       {banner && (
         <div className="rework-viewport-banner" role="alert">
@@ -326,15 +357,14 @@ export const Viewport: React.FC<ViewportProps> = ({
         </div>
       )}
 
-      {status && !empty && <div className="rework-viewport-status">{status}</div>}
-
       {error ? (
         <div className="rework-viewport-error" role="alert">
           {error}
         </div>
-      ) : (
-        <div className="rework-viewport-zoom" aria-live="off">
-          {zoomText}
+      ) : empty ? null : (
+        <div className="rework-viewport-readout" aria-live="off" title={statusDetail ?? undefined}>
+          {status && <span className="rework-viewport-status">{status}</span>}
+          <span className="rework-viewport-zoom">{zoomText}</span>
         </div>
       )}
     </div>

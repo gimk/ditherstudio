@@ -21,19 +21,19 @@ import type { ChoiceOption } from './controlKit';
 import { useLayer, useUpdateLayer } from './layerEdit';
 
 const PRESET_OPTIONS: ChoiceOption<GridPreset>[] = [
-  { value: 'square', label: 'SQUARE', title: 'Square cells, the simplest grid' },
-  { value: 'rect', label: 'RECT', title: 'Rectangular cells, e.g. the monospace aspect' },
-  { value: 'hex', label: 'HEX', title: 'Hexagons, pointy or flat top' },
-  { value: 'brick', label: 'BRICK', title: 'Rectangles in rows, every other row shifted like bricks in a wall' },
-  { value: 'diamond', label: 'DIAMOND', title: 'Squares turned 45 degrees' },
-  { value: 'triangle', label: 'TRIANGLE', title: 'Alternating up and down triangles in rows' },
-  { value: 'radial', label: 'RADIAL', title: 'Rings cut into sectors around a centre point' },
-  { value: 'scatter', label: 'SCATTER', title: 'Random points spread evenly, with no visible lattice' },
+  { value: 'square', label: 'Square', title: 'Square cells, the simplest grid' },
+  { value: 'rect', label: 'Rect', title: 'Rectangular cells, e.g. the monospace aspect' },
+  { value: 'hex', label: 'Hex', title: 'Hexagons, pointy or flat top' },
+  { value: 'brick', label: 'Brick', title: 'Rectangles in rows, every other row shifted like bricks in a wall' },
+  { value: 'diamond', label: 'Diamond', title: 'Squares turned 45 degrees' },
+  { value: 'triangle', label: 'Triangle', title: 'Alternating up and down triangles in rows' },
+  { value: 'radial', label: 'Radial', title: 'Rings cut into sectors around a centre point' },
+  { value: 'scatter', label: 'Scatter', title: 'Random points spread evenly, with no visible lattice' },
 ];
 
 const RECT_ASPECT_PRESETS = [
   { label: '1:1', value: 1 },
-  { label: 'MONO', value: 0.6 },
+  { label: 'Mono', value: 0.6 },
   { label: '2:1', value: 2 },
 ];
 
@@ -263,8 +263,8 @@ export const GridMainControls: React.FC = () => {
           label="Orientation"
           value={grid.orientation}
           options={[
-            { value: 'pointy' as const, label: 'POINTY', title: 'Pointy-topped hexagons' },
-            { value: 'flat' as const, label: 'FLAT', title: 'Flat-topped hexagons' },
+            { value: 'pointy' as const, label: 'Pointy', title: 'Pointy-topped hexagons' },
+            { value: 'flat' as const, label: 'Flat', title: 'Flat-topped hexagons' },
           ]}
           onChange={(orientation) =>
             patch((current) => ({ ...current, orientation } as GridSpec))
@@ -370,8 +370,8 @@ export const GridPlacementControls: React.FC = () => {
         label="Outside"
         value={grid.outside}
         options={[
-          { value: 'drop' as const, label: 'DROP', title: 'Cells beyond the image are not drawn' },
-          { value: 'transparent' as const, label: 'TRANSPARENT', title: 'Cells beyond the image draw nothing but still exist' },
+          { value: 'drop' as const, label: 'Drop', title: 'Cells beyond the image are not drawn' },
+          { value: 'transparent' as const, label: 'Transparent', title: 'Cells beyond the image draw nothing but still exist' },
         ]}
         onChange={(outside) => patchCommon({ outside })}
       />

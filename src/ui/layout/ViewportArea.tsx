@@ -8,7 +8,7 @@
  */
 
 import React, { useMemo, useRef, useState } from 'react';
-import { ImagePlus } from 'lucide-react';
+import { ImagePlus, Upload } from 'lucide-react';
 
 import type { GlyphInput, ImageSetInput } from '../../engine/messages';
 import type { FrameTimings } from '../../engine/pipeline';
@@ -16,7 +16,7 @@ import type { Color } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
 import { backgroundInstanceCount } from '../../core/instances/build';
 import { useAppStore, useUiState } from '../store/appStore';
-import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
+import { IMAGE_ACCEPT_ATTRIBUTE, croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
 import { CropEditor } from './CropEditor';
 import { Viewport, type ContentRect } from './Viewport';
@@ -36,7 +36,6 @@ function hexToColor(hex: string): Color {
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255, 1];
 }
 
-const EMPTY_HINT = 'Drop an image, paste, or use Load image';
 
 /** "102 400" — a plain space every three digits, as the status line reads. */
 function groupCount(value: number): string {
@@ -61,6 +60,13 @@ export function statusLine(cellCount: number, timings: FrameTimings | null): str
   const parts = [`${groupCount(cellCount)} cells`];
   for (const [label, ms] of stages) parts.push(`${label} ${Math.round(ms)} ms`);
   return parts.join(' · ');
+}
+
+/** The short readout: cells and the whole frame's cost. The stages are in `statusLine`. */
+export function statusShort(cellCount: number, timings: FrameTimings | null): string | null {
+  if (!timings) return null;
+  const total = timings.image + timings.grid + timings.adjust + timings.sample + timings.bind;
+  return `${groupCount(cellCount)} cells · ${Math.round(total)} ms`;
 }
 
 export const ViewportArea: React.FC = () => {
@@ -124,6 +130,15 @@ export const ViewportArea: React.FC = () => {
   const dropping = useUiState((state) => state.dropping);
 
   const [dropError, setDropError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const loadFile = (file: File | undefined): void => {
+    if (!file) return;
+    setDropError(null);
+    void loadSourceFile(app, file).catch((cause: unknown) => {
+      setDropError(cause instanceof Error ? cause.message : String(cause));
+    });
+  };
   const depth = useRef(0);
 
   const surround = useShell((state) => state.surround);
@@ -140,11 +155,7 @@ export const ViewportArea: React.FC = () => {
     depth.current = 0;
     setDropping(false);
     setDropError(null);
-    const file = event.dataTransfer.files?.[0];
-    if (!file) return;
-    void loadSourceFile(app, file).catch((cause: unknown) => {
-      setDropError(cause instanceof Error ? cause.message : String(cause));
-    });
+    loadFile(event.dataTransfer.files?.[0]);
   };
 
   const applyCrop = (rect: NormalizedRect): void => {
@@ -204,9 +215,31 @@ export const ViewportArea: React.FC = () => {
         contentHeight={canvasHeight}
         background={background}
         empty={!hasSource}
-        emptyHint={EMPTY_HINT}
+        emptyContent={
+          <div className="rework-start">
+            <ImagePlus size={24} className="rework-start-icon" />
+            <p className="rework-start-title">Start with an image</p>
+            <p className="rework-start-text">Drop it here, paste it, or choose a file.</p>
+            <button type="button" className="btn btn-primary" onClick={() => fileRef.current?.click()}>
+              <Upload size={14} />
+              Choose image
+            </button>
+            <p className="rework-start-meta">PNG · JPG · WebP · GIF · AVIF</p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept={IMAGE_ACCEPT_ATTRIBUTE}
+              className="rework-hidden-input"
+              onChange={(event) => {
+                loadFile(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </div>
+        }
         banner={dropError ?? engine.error}
-        status={hasSource ? statusLine(engine.cellCount, engine.timings) : null}
+        status={hasSource ? statusShort(engine.cellCount, engine.timings) : null}
+        statusDetail={hasSource ? statusLine(engine.cellCount, engine.timings) : null}
         onContentRect={setContentRect}
       />
 

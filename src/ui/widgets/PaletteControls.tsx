@@ -165,7 +165,7 @@ export const PaletteControls: React.FC<PaletteControlsProps> = ({ value, onChang
             title="Load this palette into the ramp editor as editable stops"
           >
             <Copy size={11} className="header-btn-icon" />
-            EDIT IN RAMP EDITOR
+            Edit in ramp editor
           </button>
         </div>
       )}

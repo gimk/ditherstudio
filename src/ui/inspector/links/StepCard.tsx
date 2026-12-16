@@ -166,7 +166,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             aria-expanded={curveOpen}
             onClick={() => setCurveOpen((value) => !value)}
           >
-            {curveOpen ? 'HIDE CURVE' : 'EDIT CURVE'}
+            {curveOpen ? 'Hide curve' : 'Edit curve'}
           </button>
           {curveOpen && (
             <div className="rl-curve">
@@ -195,7 +195,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             title="Strength, scale, angle, seed and serpentine for this algorithm"
             onClick={() => setTuningOpen((value) => !value)}
           >
-            {tuningOpen ? 'HIDE TUNING' : 'TUNING'}
+            {tuningOpen ? 'Hide tuning' : 'Tuning'}
           </button>
           {tuningOpen && (
             <div className="rl-tuning">
@@ -223,7 +223,7 @@ export const StepCard: React.FC<StepCardProps> = ({
               onClick={() => setSubOpen((value) => !value)}
             >
               {subOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              <span>SECOND INPUT</span>
+              <span>Second input</span>
             </button>
           </div>
           {subOpen && (
