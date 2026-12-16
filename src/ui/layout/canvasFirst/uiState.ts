@@ -15,7 +15,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type StepId = 'grid' | 'content' | 'drive';
-export type SheetTab = 'source' | StepId | 'layers';
+export type SheetTab = 'source' | StepId;
 export type PopoverId = SheetTab | 'looks';
 export type Surround = 'black' | 'grey' | 'paper';
 
@@ -53,7 +53,7 @@ export const DEFAULT_SHELL_STATE: ShellState = {
   interacting: false,
 };
 
-const SHEET_TABS: readonly SheetTab[] = ['source', 'layers', 'grid', 'content', 'drive'];
+const SHEET_TABS: readonly SheetTab[] = ['source', 'grid', 'content', 'drive'];
 const SURROUNDS: readonly Surround[] = ['black', 'grey', 'paper'];
 
 interface Persisted {

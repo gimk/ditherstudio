@@ -108,13 +108,23 @@ describe('uses and deletion', () => {
     return {
       ...project,
       channels: [ink],
-      layers: [{ ...project.layers[0], props: { size: { kind: 'link', expr: setSource(makeLink('size', 'brightness'), { derived: 'ink' }) } } }],
+      grids: [
+        {
+          ...project.grids[0],
+          contents: [
+            {
+              ...project.grids[0].contents[0],
+              props: { size: { kind: 'link', expr: setSource(makeLink('size', 'brightness'), { derived: 'ink' }) } },
+            },
+          ],
+        },
+      ],
     };
   };
 
   it('counts the links that read a channel', () => {
     const project = projectWithUse();
-    expect(channelUses(project, 'ink')).toEqual([{ prop: 'size', layerId: project.layers[0].id }]);
+    expect(channelUses(project, 'ink')).toEqual([{ prop: 'size', layerId: project.grids[0].contents[0].id }]);
     expect(channelUses(project, 'other')).toEqual([]);
   });
 
@@ -123,7 +133,7 @@ describe('uses and deletion', () => {
     const after = deleteChannel(project, 'ink');
     expect(after.channels).toEqual([]);
 
-    const size = after.layers[0].props.size;
+    const size = after.grids[0].contents[0].props.size;
     if (!size || size.kind !== 'link') throw new Error('size is not a link');
     // The link still reads the same values: the chain is inline now.
     expect(readLink(size.expr)).toEqual({
@@ -173,15 +183,20 @@ describe('uses and deletion', () => {
     const withLink: Project = {
       ...project,
       channels: [ink],
-      layers: [
+      grids: [
         {
-          ...project.layers[0],
-          props: { choice: { kind: 'link', expr: makeLink('choice', { derived: 'ink' }) } },
+          ...project.grids[0],
+          contents: [
+            {
+              ...project.grids[0].contents[0],
+              props: { choice: { kind: 'link', expr: makeLink('choice', { derived: 'ink' }) } },
+            },
+          ],
         },
       ],
     };
     const after = deleteChannel(withLink, 'ink');
-    const choice = after.layers[0].props.choice;
+    const choice = after.grids[0].contents[0].props.choice;
     if (!choice || choice.kind !== 'link') throw new Error('choice is not a link');
     // The definition carries its own stage, so the link keeps it verbatim and still
     // reads as a Level 1 link: the dither is now the source stage of the mapping.
@@ -200,20 +215,25 @@ describe('uses and deletion', () => {
     const withLink: Project = {
       ...project,
       channels: [ink],
-      layers: [
+      grids: [
         {
-          ...project.layers[0],
-          props: {
-            choice: {
-              kind: 'link',
-              expr: setQuantize(makeLink('choice', { derived: 'ink' }), { kind: 'steps', n: 3 }),
+          ...project.grids[0],
+          contents: [
+            {
+              ...project.grids[0].contents[0],
+              props: {
+                choice: {
+                  kind: 'link',
+                  expr: setQuantize(makeLink('choice', { derived: 'ink' }), { kind: 'steps', n: 3 }),
+                },
+              },
             },
-          },
+          ],
         },
       ],
     };
     const after = deleteChannel(withLink, 'ink');
-    const choice = after.layers[0].props.choice;
+    const choice = after.grids[0].contents[0].props.choice;
     if (!choice || choice.kind !== 'link') throw new Error('choice is not a link');
 
     const inner: Expr = {

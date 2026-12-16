@@ -22,7 +22,17 @@ function withContent(content: unknown, assetId = 'src1'): Project {
   return {
     ...base,
     source: { ...base.source, assetId },
-    layers: [{ ...base.layers[0], content: content as Project['layers'][number]['content'] }],
+    grids: [
+      {
+        ...base.grids[0],
+        contents: [
+          {
+            ...base.grids[0].contents[0],
+            content: content as Project['grids'][number]['contents'][number]['content'],
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -148,8 +158,8 @@ describe('import', () => {
 
   it('remaps source, set and font ids', () => {
     const map = new Map([['src1', 'S'], ['set1', 'T'], ['font1', 'F']]);
-    expect(remapAssetIds(imagesDoc(), map).layers[0].content).toMatchObject({ setId: 'T' });
-    expect(remapAssetIds(fontDoc(), map).layers[0].content).toMatchObject({ font: { assetId: 'F' } });
+    expect(remapAssetIds(imagesDoc(), map).grids[0].contents[0].content).toMatchObject({ setId: 'T' });
+    expect(remapAssetIds(fontDoc(), map).grids[0].contents[0].content).toMatchObject({ font: { assetId: 'F' } });
     expect(remapAssetIds(fontDoc(), map).source.assetId).toBe('S');
   });
 });

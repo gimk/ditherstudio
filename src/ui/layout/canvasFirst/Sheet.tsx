@@ -16,7 +16,11 @@ import { SHEET_WIDTH, useStoredWidth } from '../workspace/panelWidth';
 import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
-import { LayersPanel } from '../../inspector/LayersPanel';
+import {
+  useSelectedContent,
+  useSelectedGrid,
+  useTotalContentCount,
+} from '../../inspector/layerEdit';
 import { SourceSettings } from './SourceViews';
 import { LinkedBadge } from './LinkedBadge';
 import { StepTitle } from './Popover';
@@ -24,7 +28,6 @@ import { closeSheet, openSheet, useShell, type SheetTab } from './uiState';
 
 const TABS: readonly { id: SheetTab; label: string }[] = [
   { id: 'source', label: 'Source' },
-  { id: 'layers', label: 'Layers' },
   { id: 'grid', label: '1 Grid' },
   { id: 'content', label: '2 Content' },
   { id: 'drive', label: '3 Drive' },
@@ -40,18 +43,24 @@ function renderBody(tab: SheetTab): React.ReactNode {
       return <ContentStep />;
     case 'drive':
       return <DriveStep />;
-    case 'layers':
-      return <LayersPanel />;
   }
 }
 
 export const Sheet: React.FC = () => {
   const open = useShell((state) => state.sheetOpen);
   const tab = useShell((state) => state.sheetTab);
+  const totalContents = useTotalContentCount();
+  const selectedContent = useSelectedContent();
+  const selectedGrid = useSelectedGrid();
   const [width, setWidth] = useStoredWidth(SHEET_WIDTH);
   const sheetRef = useRef<HTMLElement | null>(null);
 
   if (!open) return null;
+
+  const contextTitle =
+    totalContents > 1 && (tab === 'content' || tab === 'drive')
+      ? `${tab === 'content' ? '2 Content' : '3 Drive'} — ${selectedContent.name} on ${selectedGrid.name}`
+      : null;
 
   return (
     <>
@@ -89,7 +98,10 @@ export const Sheet: React.FC = () => {
             <X size={14} />
           </button>
         </div>
-        <div className="cf-sheet-body rework-inspector-body">{renderBody(tab)}</div>
+        <div className="cf-sheet-body rework-inspector-body">
+          {contextTitle && <div className="cf-sheet-context">{contextTitle}</div>}
+          {renderBody(tab)}
+        </div>
       </aside>
     </>
   );

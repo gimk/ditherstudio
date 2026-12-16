@@ -1,108 +1,69 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultLayer, createDefaultProject, DEFAULT_GRID_COMMON } from '../../core/document/defaults';
-import type { Layer, Project } from '../../core/document/types';
-import { layerSummary } from './layerSummary';
+import { createDefaultContent, createDefaultGrid } from '../../core/document/defaults';
+import { contentSummary, gridSummary } from './layerSummary';
 
-/** A project that holds exactly the given layers, bottom to top. */
-function projectWith(...layers: Layer[]): Project {
-  return { ...createDefaultProject(), layers };
-}
+describe('gridSummary', () => {
+  it('describes preset, columns when present, and content count', () => {
+    const g1 = createDefaultGrid();
+    expect(gridSummary(g1)).toBe('Square 80 · 1 content');
 
-/** The default layer with a few fields replaced. */
-function layer(patch: Partial<Layer> & { id: string }): Layer {
-  return { ...createDefaultLayer(patch.id), ...patch };
-}
+    const g2 = {
+      ...g1,
+      grid: { ...g1.grid, preset: 'hex' as const, columns: 60, orientation: 'pointy' as const },
+      contents: [createDefaultContent('a'), createDefaultContent('b')],
+    };
+    expect(gridSummary(g2)).toBe('Hex 60 · 2 contents');
 
-describe('layerSummary', () => {
-  it('names the shape, the grid with its count and a linked size', () => {
-    const target = layer({
-      id: 'a',
-      content: { type: 'shape', shape: 'circle' },
-      props: { size: { kind: 'link', expr: { op: 'channel', id: 'cyan' } } },
-    });
-
-    expect(layerSummary(target, projectWith(target))).toBe('Circle · Square 80 · size ← cyan');
-  });
-
-  it('says Glyphs for a glyph set, with the preset count, and skips other links', () => {
-    const target = layer({
-      id: 'a',
-      content: { type: 'glyphs', chars: ' .:-=+*#%@', font: { family: 'JuliaMono' }, order: 'coverage' },
-      grid: { preset: 'hex', columns: 60, orientation: 'pointy', ...DEFAULT_GRID_COMMON },
-      // A number link is not a plain channel: the summary says nothing about it.
-      props: { size: { kind: 'link', expr: { op: 'num', value: 0.5 } } },
-    });
-
-    expect(layerSummary(target, projectWith(target))).toBe('Glyphs · Hex 60');
-  });
-
-  it('shares the grid of another layer by name', () => {
-    const base = layer({ id: 'base', name: 'Inks' });
-    const sharing = layer({
-      id: 'top',
-      name: 'Dots',
-      content: { type: 'shape', shape: 'diamond' },
-      gridFrom: 'base',
-      props: {},
-    });
-
-    expect(layerSummary(sharing, projectWith(base, sharing))).toBe('Diamond · grid of Inks');
-  });
-
-  it('falls back to its own grid when the shared layer is gone', () => {
-    const orphan = layer({
-      id: 'top',
-      content: { type: 'shape', shape: 'roundedSquare' },
-      gridFrom: 'deleted',
-      props: {},
-    });
-
-    expect(layerSummary(orphan, projectWith(orphan))).toBe('Rounded square · Square 80');
-  });
-
-  it('says Radial with no count, and Shapes for a shape set', () => {
-    const target = layer({
-      id: 'radial',
-      content: { type: 'shapeSet', shapes: ['circle', 'star'], order: 'manual' },
+    const radial = {
+      ...g1,
       grid: {
-        preset: 'radial',
+        preset: 'radial' as const,
         rings: 8,
         sectors: 16,
         growSectors: false,
         center: { x: 0.5, y: 0.5 },
-        ...DEFAULT_GRID_COMMON,
+        rotation: 0,
+        offset: { x: 0, y: 0 },
+        jitter: 0,
+        seed: 1,
+        outside: 'drop' as const,
       },
-      props: {},
-    });
-
-    expect(layerSummary(target, projectWith(target))).toBe('Shapes · Radial');
+    };
+    expect(gridSummary(radial)).toBe('Radial · 1 content');
   });
+});
 
-  it('says Scatter with no count', () => {
-    const target = layer({
-      id: 'scatter',
-      grid: { preset: 'scatter', density: 0.5, ...DEFAULT_GRID_COMMON },
-    });
+describe('contentSummary', () => {
+  it('describes the content and plain-channel size link without the grid', () => {
+    const c1 = createDefaultContent();
+    expect(contentSummary(c1)).toBe('Square');
 
-    expect(layerSummary(target, projectWith(target))).toBe('Square · Scatter');
-  });
+    const c2 = {
+      ...c1,
+      content: { type: 'shape' as const, shape: 'circle' as const },
+      props: { size: { kind: 'link' as const, expr: { op: 'channel' as const, id: 'cyan' as const } } },
+    };
+    expect(contentSummary(c2)).toBe('Circle · size ← cyan');
 
-  it('says Images for an image set', () => {
-    const target = layer({
-      id: 'images',
+    const glyphs = {
+      ...c1,
+      content: { type: 'glyphs' as const, chars: ' .#', font: { family: 'monospace' }, order: 'coverage' as const },
+    };
+    expect(contentSummary(glyphs)).toBe('Glyphs');
+
+    const images = {
+      ...c1,
       content: {
-        type: 'images',
-        setId: 'set-1',
-        fit: 'fill',
-        order: 'brightness',
-        pick: 'match',
-        variety: 0,
-        matchDither: 0.5,
+        type: 'images' as const,
+        setId: 's',
+        fit: 'fill' as const,
+        order: 'brightness' as const,
+        pick: 'match' as const,
+        variety: 0.3,
+        matchDither: 0,
       },
-      props: {},
-    });
-
-    expect(layerSummary(target, projectWith(target))).toBe('Images · Square 80');
+    };
+    expect(contentSummary(images)).toBe('Images');
   });
 });

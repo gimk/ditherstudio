@@ -107,29 +107,36 @@ describe('linkModel knobs', () => {
           },
         },
       ],
-      layers: base.layers.map((layer, idx) =>
-        idx === 0
+      grids: base.grids.map((grid, gi) =>
+        gi === 0
           ? {
-              ...layer,
-              props: {
-                ...layer.props,
-                size: {
-                  kind: 'link' as const,
-                  expr: {
-                    op: 'call' as const,
-                    fn: 'map' as const,
-                    args: [
-                      { op: 'channel' as const, id: 'darkness' as const },
-                      { op: 'num' as const, value: 0 },
-                      { op: 'num' as const, value: 1 },
-                      { op: 'num' as const, value: 0 },
-                      { op: 'knob' as const, id: 'k1' },
-                    ],
-                  },
-                },
-              },
+              ...grid,
+              contents: grid.contents.map((layer, idx) =>
+                idx === 0
+                  ? {
+                      ...layer,
+                      props: {
+                        ...layer.props,
+                        size: {
+                          kind: 'link' as const,
+                          expr: {
+                            op: 'call' as const,
+                            fn: 'map' as const,
+                            args: [
+                              { op: 'channel' as const, id: 'darkness' as const },
+                              { op: 'num' as const, value: 0 },
+                              { op: 'num' as const, value: 1 },
+                              { op: 'num' as const, value: 0 },
+                              { op: 'knob' as const, id: 'k1' },
+                            ],
+                          },
+                        },
+                      },
+                    }
+                  : layer,
+              ),
             }
-          : layer,
+          : grid,
       ),
     };
 
@@ -141,7 +148,7 @@ describe('linkModel knobs', () => {
       args: [{ op: 'channel', id: 'brightness' }],
       params: { n: 5 },
     });
-    const sizeLink = next.layers[0].props.size;
+    const sizeLink = next.grids[0].contents[0].props.size;
     expect(sizeLink?.kind).toBe('link');
     if (sizeLink?.kind === 'link' && sizeLink.expr.op === 'call') {
       expect(sizeLink.expr.args[4]).toEqual({ op: 'num', value: 5 });
@@ -245,13 +252,13 @@ describe('usage', () => {
         expr: { op: 'call', fn: 'steps', args: [{ op: 'channel', id: 'darkness' }], params: { n: { op: 'knob', id: 'k1' } } },
       },
     ];
-    project.layers[0].props = {
-      ...project.layers[0].props,
+    project.grids[0].contents[0].props = {
+      ...project.grids[0].contents[0].props,
       size: { kind: 'link', expr: { op: 'binary', operator: '*', a: { op: 'channel', id: 'darkness' }, b: { op: 'knob', id: 'k1' } } },
       rotation: { kind: 'const', value: 10 },
     };
     expect(knobUsage(project, 'k1')).toEqual({ props: ['size'], channels: ['Ink'] });
     expect(knobUsage(project, 'nope')).toEqual({ props: [], channels: [] });
-    expect(linkedCount(project)).toBe(Object.values(project.layers[0].props).filter((v) => v?.kind === 'link').length);
+    expect(linkedCount(project)).toBe(Object.values(project.grids[0].contents[0].props).filter((v) => v?.kind === 'link').length);
   });
 });

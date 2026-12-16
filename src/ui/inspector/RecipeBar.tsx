@@ -10,7 +10,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
-import { useSelectedLayerId, useUpdateProject } from './layerEdit';
+import { useSelectedContentId, useUpdateProject } from './layerEdit';
 import { RECIPES } from './recipes';
 
 /** Grid width above which the looks take three columns. */
@@ -23,7 +23,7 @@ export interface LooksGridProps {
 
 export const LooksGrid: React.FC<LooksGridProps> = ({ onPicked }) => {
   const update = useUpdateProject();
-  const selectedLayerId = useSelectedLayerId();
+  const selectedContentId = useSelectedContentId();
   const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
 
@@ -48,7 +48,7 @@ export const LooksGrid: React.FC<LooksGridProps> = ({ onPicked }) => {
             className="look-card"
             title={recipe.description}
             onClick={() => {
-              update((project) => recipe.apply(project, selectedLayerId));
+              update((project) => recipe.apply(project, selectedContentId));
               onPicked?.();
             }}
           >

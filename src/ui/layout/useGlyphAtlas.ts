@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { flattenGrids } from '../../core/document/flatten';
 import type { ContentSpec, Project } from '../../core/document/types';
 import { ensureFont } from '../../render/atlas/fonts';
 import { buildGlyphAtlas, type GlyphAtlas } from '../../render/atlas/glyphAtlas';
@@ -48,7 +49,7 @@ interface BuiltAtlas {
 
 function selectGlyphRequests(project: Project): string {
   const parts: string[] = [];
-  for (const layer of project.layers) {
+  for (const layer of flattenGrids(project)) {
     if (layer.visible && isGlyphContent(layer.content)) {
       parts.push(`${layer.id}\0${glyphKey(layer.content)}`);
     }
@@ -63,7 +64,7 @@ export function useGlyphAtlases(): GlyphAtlasesResult {
   const requests = useMemo(() => {
     const map = new Map<string, { key: string; content: GlyphContent }>();
     const project = store.getState();
-    for (const layer of project.layers) {
+    for (const layer of flattenGrids(project)) {
       if (layer.visible && isGlyphContent(layer.content)) {
         map.set(layer.id, { key: glyphKey(layer.content), content: layer.content });
       }

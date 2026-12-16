@@ -43,10 +43,12 @@ function unique(list: string[]): string[] {
 export function documentAssetIds(project: Project): DocumentAssetIds {
   const sets: string[] = [];
   const fonts: string[] = [];
-  for (const layer of project.layers) {
-    const content = layer.content;
-    if (content.type === 'images') sets.push(content.setId);
-    if (content.type === 'glyphs' && content.font.assetId) fonts.push(content.font.assetId);
+  for (const grid of project.grids) {
+    for (const layer of grid.contents) {
+      const content = layer.content;
+      if (content.type === 'images') sets.push(content.setId);
+      if (content.type === 'glyphs' && content.font.assetId) fonts.push(content.font.assetId);
+    }
   }
   return {
     source: project.source.assetId ? project.source.assetId : null,
@@ -183,14 +185,17 @@ export function remapAssetIds(project: Project, map: ReadonlyMap<string, string>
   return {
     ...project,
     source: { ...project.source, assetId: swap(project.source.assetId) },
-    layers: project.layers.map((layer) => {
-      const content = layer.content;
-      if (content.type === 'images') return { ...layer, content: { ...content, setId: swap(content.setId) } };
-      if (content.type === 'glyphs' && content.font.assetId) {
-        return { ...layer, content: { ...content, font: { ...content.font, assetId: swap(content.font.assetId) } } };
-      }
-      return layer;
-    }),
+    grids: project.grids.map((grid) => ({
+      ...grid,
+      contents: grid.contents.map((layer) => {
+        const content = layer.content;
+        if (content.type === 'images') return { ...layer, content: { ...content, setId: swap(content.setId) } };
+        if (content.type === 'glyphs' && content.font.assetId) {
+          return { ...layer, content: { ...content, font: { ...content.font, assetId: swap(content.font.assetId) } } };
+        }
+        return layer;
+      }),
+    })),
   };
 }
 

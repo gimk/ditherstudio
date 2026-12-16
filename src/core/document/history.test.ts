@@ -5,8 +5,12 @@ import { createDefaultProject } from './defaults';
 import type { Project } from './types';
 
 function withOpacity(project: Project, opacity: number): Project {
-  const [layer, ...rest] = project.layers;
-  return { ...project, layers: [{ ...layer, opacity }, ...rest] };
+  const [grid, ...restGrids] = project.grids;
+  const [content, ...restContents] = grid.contents;
+  return {
+    ...project,
+    grids: [{ ...grid, contents: [{ ...content, opacity }, ...restContents] }, ...restGrids],
+  };
 }
 
 function withWidth(project: Project, width: number): Project {
@@ -72,7 +76,7 @@ describe('history', () => {
     for (let i = 1; i <= 10; i += 1) {
       history.commit(withOpacity(history.present(), i / 20), { coalesceKey: 'opacity-slider' });
     }
-    expect(history.present().layers[0].opacity).toBeCloseTo(0.5);
+    expect(history.present().grids[0].contents[0].opacity).toBeCloseTo(0.5);
 
     history.undo();
     expect(history.present()).toEqual(initial);
@@ -80,7 +84,7 @@ describe('history', () => {
     expect(history.canRedo()).toBe(true);
 
     history.redo();
-    expect(history.present().layers[0].opacity).toBeCloseTo(0.5);
+    expect(history.present().grids[0].contents[0].opacity).toBeCloseTo(0.5);
   });
 
   it('starts a new step when the key changes or disappears', () => {
@@ -94,7 +98,7 @@ describe('history', () => {
     history.undo();
     expect(history.present().canvas.width).toBe(900);
     history.undo();
-    expect(history.present().layers[0].opacity).toBeCloseTo(0.4);
+    expect(history.present().grids[0].contents[0].opacity).toBeCloseTo(0.4);
     history.undo();
     expect(history.present()).toEqual(initial);
   });
@@ -108,7 +112,7 @@ describe('history', () => {
     history.commit(withOpacity(history.present(), 0.6), { coalesceKey: 'drag' });
 
     history.undo();
-    expect(history.present().layers[0].opacity).toBeCloseTo(0.3);
+    expect(history.present().grids[0].contents[0].opacity).toBeCloseTo(0.3);
     history.undo();
     expect(history.present()).toEqual(initial);
   });
@@ -179,7 +183,7 @@ describe('history', () => {
     history.commit(next);
     history.undo();
     expect(history.present()).toEqual(initial);
-    expect(history.present().layers[0].opacity).toBe(1);
+    expect(history.present().grids[0].contents[0].opacity).toBe(1);
     expect(history.present()).not.toBe(next);
   });
 });

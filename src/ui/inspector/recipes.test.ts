@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDefaultProject } from '../../core/document/defaults';
+import { flattenGrids } from '../../core/document/flatten';
 import { normalizeProject } from '../../core/document/normalize';
 import { isGradientLink, isNumberLink, readLink } from '../../core/expr/links';
 import { charsetChars } from '../../core/content/charsets';
@@ -32,7 +33,7 @@ describe('recipes', () => {
 
   it('pixelate: square grid of squares coloured by the cell', () => {
     const project = findRecipe('pixelate')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('square');
     expect('columns' in layer.grid && layer.grid.columns).toBe(80);
@@ -51,7 +52,7 @@ describe('recipes', () => {
 
   it('halftone: rotated square grid, dots sized by darkness, black on white', () => {
     const project = findRecipe('halftone')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('square');
     expect('columns' in layer.grid && layer.grid.columns).toBe(60);
@@ -69,7 +70,7 @@ describe('recipes', () => {
 
   it('colored dots: pointy hex grid, dots sized by brightness', () => {
     const project = findRecipe('coloredDots')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('hex');
     if (layer.grid.preset !== 'hex') throw new Error('unreachable');
@@ -88,7 +89,7 @@ describe('recipes', () => {
 
   it('ascii: rect cells at the monospace aspect, glyphs chosen by brightness', () => {
     const project = findRecipe('ascii')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('rect');
     if (layer.grid.preset !== 'rect') throw new Error('unreachable');
@@ -116,7 +117,7 @@ describe('recipes', () => {
 
   it('ascii dithered: the same, with the tone dithered into one level per glyph', () => {
     const project = findRecipe('asciiDithered')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
     const content = layer.content;
     if (content.type !== 'glyphs') throw new Error('not a glyph set');
     expect(glyphLevels(content)).toBe(10);
@@ -150,7 +151,7 @@ describe('recipes', () => {
 
   it('blocks: monospace cells of shading blocks, in the cell colour', () => {
     const project = findRecipe('blocks')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('rect');
     expect('columns' in layer.grid && layer.grid.columns).toBe(160);
@@ -173,7 +174,7 @@ describe('recipes', () => {
 
   it('mosaic: square grid of 40 cells, each the photo nearest its colour, tinted a little', () => {
     const project = findRecipe('mosaic')!.apply(createDefaultProject());
-    const layer = project.layers[0];
+    const layer = flattenGrids(project)[0];
 
     expect(layer.grid.preset).toBe('square');
     expect('columns' in layer.grid && layer.grid.columns).toBe(40);
@@ -192,18 +193,18 @@ describe('recipes', () => {
 
   it('mosaic: keeps the set of a layer that already shows images', () => {
     const before = createDefaultProject();
-    before.layers[0] = {
-      ...before.layers[0],
+    before.grids[0].contents[0] = {
+      ...before.grids[0].contents[0],
       content: { ...makeImageContent('synthetic-set'), pick: 'choice' },
     };
-    const layer = findRecipe('mosaic')!.apply(before).layers[0];
+    const layer = flattenGrids(findRecipe('mosaic')!.apply(before))[0];
 
     expect(layer.content).toEqual({ ...makeImageContent('synthetic-set'), pick: 'match' });
   });
 
   it('keeps the palette work out of it: a colour link is never a gradient here', () => {
     for (const recipe of RECIPES) {
-      const layer = recipe.apply(createDefaultProject()).layers[0];
+      const layer = flattenGrids(recipe.apply(createDefaultProject()))[0];
       const color = layer.props.color;
       if (color?.kind === 'link') expect(isGradientLink(readLink(color.expr)!)).toBe(false);
     }
@@ -220,25 +221,28 @@ describe('recipes', () => {
 
   it('leaves the layer identity and the source alone', () => {
     const before = createDefaultProject();
-    before.layers[0].name = 'Mine';
+    before.grids[0].contents[0].name = 'Mine';
     before.source.assetId = 'abc123';
     const after = findRecipe('halftone')!.apply(before);
 
-    expect(after.layers[0].id).toBe(before.layers[0].id);
-    expect(after.layers[0].name).toBe('Mine');
+    expect(after.grids[0].contents[0].id).toBe(before.grids[0].contents[0].id);
+    expect(after.grids[0].contents[0].name).toBe('Mine');
     expect(after.source).toBe(before.source);
-    // Only the first layer is touched.
-    expect(after.layers).toHaveLength(before.layers.length);
+    // Only the target grid/content is touched.
+    expect(after.grids).toHaveLength(before.grids.length);
   });
   it('every recipe resets the draw order and the inner blend unless it sets them', () => {
     const start = { ...createDefaultProject() };
-    start.layers = start.layers.map((layer) => ({
-      ...layer,
-      order: { by: 'reverse' },
-      innerBlend: 'screen',
+    start.grids = start.grids.map((grid) => ({
+      ...grid,
+      contents: grid.contents.map((c) => ({
+        ...c,
+        order: { by: 'reverse' },
+        innerBlend: 'screen',
+      })),
     }));
     for (const recipe of RECIPES) {
-      const layer = recipe.apply(start).layers[0];
+      const layer = flattenGrids(recipe.apply(start))[0];
       const expected = {
         pointillism: { by: 'random', seed: 1 },
       }[recipe.id as string] ?? { by: 'grid' };
@@ -248,7 +252,7 @@ describe('recipes', () => {
   });
 
   it('phase 5 looks use the new grids and shapes', () => {
-    const grid = (id: string) => findRecipe(id as never)!.apply(createDefaultProject()).layers[0];
+    const grid = (id: string) => flattenGrids(findRecipe(id as never)!.apply(createDefaultProject()))[0];
     expect(grid('engraving').grid.preset).toBe('brick');
     expect(grid('engraving').content).toEqual({ type: 'shape', shape: 'line' });
     const thickness = grid('engraving').props.thickness;
@@ -270,29 +274,30 @@ describe('recipes', () => {
     }
   });
 
-  it('colorHalftone creates three CMY multiply circle layers on white background', () => {
+  it('colorHalftone creates three CMY multiply circle grids on white background', () => {
     const project = findRecipe('colorHalftone')!.apply(createDefaultProject());
     expect(project.canvas.background).toEqual({ r: 1, g: 1, b: 1, a: 1 });
-    expect(project.layers).toHaveLength(3);
+    expect(project.grids).toHaveLength(3);
 
-    const [y, m, c] = project.layers;
+    const [y, m, c] = project.grids;
     expect(y.grid.rotation).toBe(0);
     expect(m.grid.rotation).toBe(75);
     expect(c.grid.rotation).toBe(15);
 
-    for (const [layer, ch, color] of [
+    for (const [gridLayer, ch, color] of [
       [y, 'yellow', { r: 1, g: 1, b: 0, a: 1 }],
       [m, 'magenta', { r: 1, g: 0, b: 1, a: 1 }],
       [c, 'cyan', { r: 0, g: 1, b: 1, a: 1 }],
     ] as const) {
-      expect(layer.blend).toBe('multiply');
-      expect(layer.opacity).toBe(1);
-      expect(layer.gridFrom).toBeUndefined();
-      expect(layer.grid.preset).toBe('square');
-      expect(layer.content).toEqual({ type: 'shape', shape: 'circle' });
-      expect(layer.props.color).toEqual({ kind: 'const', value: color });
-      expect(layer.props.size?.kind).toBe('link');
-      const link = layer.props.size?.kind === 'link' ? readLink(layer.props.size.expr) : null;
+      expect(gridLayer.contents).toHaveLength(1);
+      const content = gridLayer.contents[0];
+      expect(content.blend).toBe('multiply');
+      expect(content.opacity).toBe(1);
+      expect(gridLayer.grid.preset).toBe('square');
+      expect(content.content).toEqual({ type: 'shape', shape: 'circle' });
+      expect(content.props.color).toEqual({ kind: 'const', value: color });
+      expect(content.props.size?.kind).toBe('link');
+      const link = content.props.size?.kind === 'link' ? readLink(content.props.size.expr) : null;
       expect(link && isNumberLink(link) ? link.channel : null).toBe(ch);
     }
   });

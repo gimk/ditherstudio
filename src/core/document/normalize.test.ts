@@ -1,25 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultLayer, createDefaultProject } from './defaults';
+import { createDefaultGrid, createDefaultProject } from './defaults';
+import { flattenGrids } from './flatten';
+import { countContents } from './layers';
 import { MIGRATIONS, normalizeLevels, normalizeProject, normalizeProps } from './normalize';
 
 describe('normalizeProject', () => {
   it('gives the default project for non-objects', () => {
     for (const input of [undefined, null, 0, 1, 'project', true, [], [1, 2, 3]]) {
       const project = normalizeProject(input);
-      expect(project.version).toBe(1);
-      expect(project.layers).toHaveLength(1);
-      expect(project.layers[0].grid).toMatchObject({ preset: 'square', columns: 80 });
+      expect(project.version).toBe(2);
+      expect(project.grids).toHaveLength(1);
+      expect(project.grids[0].grid).toMatchObject({ preset: 'square', columns: 80 });
+      expect(project.grids[0].contents).toHaveLength(1);
       expect(project.canvas).toEqual(createDefaultProject().canvas);
     }
   });
 
-  it('fills a partial document and drops unknown top-level keys', () => {
+  it('fills a partial v2 document and drops unknown top-level keys', () => {
     const project = normalizeProject({
-      version: 1,
+      version: 2,
       canvas: { width: 640 },
       somethingOld: 'ignore me',
-      layers: [{ name: 'Ink' }],
+      grids: [{ name: 'Ink grid', contents: [{ name: 'Ink' }] }],
     });
 
     expect(project).not.toHaveProperty('somethingOld');
@@ -29,9 +32,11 @@ describe('normalizeProject', () => {
     expect(project.adjust).toEqual({});
     expect(project.knobs).toEqual([]);
     expect(project.channels).toEqual([]);
-    expect(project.layers).toHaveLength(1);
-    expect(project.layers[0].name).toBe('Ink');
-    expect(project.layers[0].grid).toEqual(createDefaultLayer().grid);
+    expect(project.grids).toHaveLength(1);
+    expect(project.grids[0].name).toBe('Ink grid');
+    expect(project.grids[0].contents).toHaveLength(1);
+    expect(project.grids[0].contents[0].name).toBe('Ink');
+    expect(project.grids[0].grid).toEqual(createDefaultGrid().grid);
   });
 
   it('replaces wrong types with the defaults', () => {
@@ -42,10 +47,10 @@ describe('normalizeProject', () => {
       canvas: { width: 'wide', height: null, background: 'black' },
       knobs: 'four',
       channels: {},
-      layers: 'one',
+      grids: 'one',
     });
 
-    expect(project.version).toBe(1);
+    expect(project.version).toBe(2);
     expect(project.source).toEqual({
       kind: 'image',
       assetId: '',
@@ -63,7 +68,8 @@ describe('normalizeProject', () => {
     expect(project.canvas).toEqual({ width: 1200, height: 800, background: { r: 0, g: 0, b: 0, a: 1 } });
     expect(project.knobs).toEqual([]);
     expect(project.channels).toEqual([]);
-    expect(project.layers).toHaveLength(1);
+    expect(project.grids).toHaveLength(1);
+    expect(project.grids[0].contents).toHaveLength(1);
   });
 
   it('keeps the valid parts of adjust, including levels and the tone curve', () => {
@@ -169,10 +175,10 @@ describe('normalizeProject', () => {
   });
 
   it('falls back to the default grid preset for an unknown one', () => {
-    const project = normalizeProject({ layers: [{ grid: { preset: 'honeycomb', columns: 40 } }] });
-    const defaults = createDefaultLayer().grid;
-    expect(project.layers[0].grid.preset).toBe('square');
-    expect(project.layers[0].grid).toEqual({ ...defaults, columns: 40 });
+    const project = normalizeProject({ grids: [{ grid: { preset: 'honeycomb', columns: 40 } }] });
+    const defaults = createDefaultGrid().grid;
+    expect(project.grids[0].grid.preset).toBe('square');
+    expect(project.grids[0].grid).toEqual({ ...defaults, columns: 40 });
   });
 
   it('normalizes every grid preset', () => {
@@ -188,23 +194,31 @@ describe('normalizeProject', () => {
     ];
 
     for (const grid of presets) {
-      const project = normalizeProject({ layers: [{ grid }] });
-      expect(project.layers[0].grid).toMatchObject(grid);
-      expect(project.layers[0].grid.outside).toBe('drop');
-      expect(project.layers[0].grid.seed).toBe(1);
+      const project = normalizeProject({ grids: [{ grid }] });
+      expect(project.grids[0].grid).toMatchObject(grid);
+      expect(project.grids[0].grid.outside).toBe('drop');
+      expect(project.grids[0].grid.seed).toBe(1);
     }
   });
 
   it('falls back to the default content type for an unknown one', () => {
-    const project = normalizeProject({ layers: [{ content: { type: 'hologram', chars: 'ab' } }] });
-    expect(project.layers[0].content).toEqual({ type: 'shape', shape: 'square' });
+    const project = normalizeProject({
+      grids: [{ contents: [{ content: { type: 'hologram', chars: 'ab' } }] }],
+    });
+    expect(project.grids[0].contents[0].content).toEqual({ type: 'shape', shape: 'square' });
   });
 
   it('fills the image-set match options of an older file', () => {
     const project = normalizeProject({
-      layers: [{ content: { type: 'images', setId: 'set-1', fit: 'fill', order: 'brightness', variety: 7 } }],
+      grids: [
+        {
+          contents: [
+            { content: { type: 'images', setId: 'set-1', fit: 'fill', order: 'brightness', variety: 7 } },
+          ],
+        },
+      ],
     });
-    expect(project.layers[0].content).toEqual({
+    expect(project.grids[0].contents[0].content).toEqual({
       type: 'images',
       setId: 'set-1',
       fit: 'fill',
@@ -232,39 +246,45 @@ describe('normalizeProject', () => {
     ];
 
     for (const content of cases) {
-      const project = normalizeProject({ layers: [{ content }] });
-      expect(project.layers[0].content).toMatchObject(content.type === 'shapeSet' ? { ...content, shapes: ['circle', 'square'] } : content);
+      const project = normalizeProject({ grids: [{ contents: [{ content }] }] });
+      expect(project.grids[0].contents[0].content).toMatchObject(
+        content.type === 'shapeSet' ? { ...content, shapes: ['circle', 'square'] } : content,
+      );
     }
   });
 
   it('keeps valid prop links and drops malformed ones', () => {
     const project = normalizeProject({
-      layers: [
+      grids: [
         {
-          props: {
-            size: { kind: 'const', value: 1.5 },
-            visible: { kind: 'const', value: true },
-            strokeColor: { kind: 'const', value: { r: 1, g: 0, b: 0 } },
-            rotation: {
-              kind: 'link',
-              expr: {
-                op: 'binary',
-                operator: '*',
-                a: { op: 'channel', id: 'brightness' },
-                b: { op: 'num', value: 2 },
+          contents: [
+            {
+              props: {
+                size: { kind: 'const', value: 1.5 },
+                visible: { kind: 'const', value: true },
+                strokeColor: { kind: 'const', value: { r: 1, g: 0, b: 0 } },
+                rotation: {
+                  kind: 'link',
+                  expr: {
+                    op: 'binary',
+                    operator: '*',
+                    a: { op: 'channel', id: 'brightness' },
+                    b: { op: 'num', value: 2 },
+                  },
+                },
+                opacity: { kind: 'link', expr: { op: 'call', fn: 'invert', args: [{ op: 'knob', id: 'k1' }] } },
+                size2: { kind: 'const', value: 3 },
+                choice: { kind: 'const', value: 'first' },
+                width: { kind: 'nonsense', value: 1 },
+                height: { kind: 'link', expr: { op: 'channel', id: 'brigtness' } },
               },
             },
-            opacity: { kind: 'link', expr: { op: 'call', fn: 'invert', args: [{ op: 'knob', id: 'k1' }] } },
-            size2: { kind: 'const', value: 3 },
-            choice: { kind: 'const', value: 'first' },
-            width: { kind: 'nonsense', value: 1 },
-            height: { kind: 'link', expr: { op: 'channel', id: 'brigtness' } },
-          },
+          ],
         },
       ],
     });
 
-    expect(project.layers[0].props).toEqual({
+    expect(project.grids[0].contents[0].props).toEqual({
       size: { kind: 'const', value: 1.5 },
       visible: { kind: 'const', value: true },
       strokeColor: { kind: 'const', value: { r: 1, g: 0, b: 0, a: 1 } },
@@ -282,14 +302,23 @@ describe('normalizeProject', () => {
   });
 
   it('normalizes draw order and falls back to grid order', () => {
-    expect(normalizeProject({ layers: [{ order: { by: 'reverse' } }] }).layers[0].order).toEqual({ by: 'reverse' });
-    expect(normalizeProject({ layers: [{ order: { by: 'random' } }] }).layers[0].order).toEqual({ by: 'random', seed: 1 });
     expect(
-      normalizeProject({ layers: [{ order: { by: 'value', expr: { op: 'channel', id: 'darkness' }, descending: false } }] })
-        .layers[0].order,
+      normalizeProject({ grids: [{ contents: [{ order: { by: 'reverse' } }] }] }).grids[0].contents[0].order,
+    ).toEqual({ by: 'reverse' });
+    expect(
+      normalizeProject({ grids: [{ contents: [{ order: { by: 'random' } }] }] }).grids[0].contents[0].order,
+    ).toEqual({ by: 'random', seed: 1 });
+    expect(
+      normalizeProject({
+        grids: [{ contents: [{ order: { by: 'value', expr: { op: 'channel', id: 'darkness' }, descending: false } }] }],
+      }).grids[0].contents[0].order,
     ).toEqual({ by: 'value', expr: { op: 'channel', id: 'darkness' }, descending: false });
-    expect(normalizeProject({ layers: [{ order: { by: 'value' } }] }).layers[0].order).toEqual({ by: 'grid' });
-    expect(normalizeProject({ layers: [{ order: 'newest' }] }).layers[0].order).toEqual({ by: 'grid' });
+    expect(
+      normalizeProject({ grids: [{ contents: [{ order: { by: 'value' } }] }] }).grids[0].contents[0].order,
+    ).toEqual({ by: 'grid' });
+    expect(
+      normalizeProject({ grids: [{ contents: [{ order: 'newest' }] }] }).grids[0].contents[0].order,
+    ).toEqual({ by: 'grid' });
   });
 
   it('keeps valid knobs and derived channels, dropping the broken ones', () => {
@@ -311,13 +340,24 @@ describe('normalizeProject', () => {
     expect(project.channels[0]).toEqual({ id: 'c1', name: 'Ink mix', expr: { op: 'channel', id: 'darkness' } });
   });
 
-  it('gives one default layer for an empty layer list', () => {
-    for (const layers of [[], 'x', null, [null, 3]]) {
-      const project = normalizeProject({ layers });
-      expect(project.layers).toHaveLength(1);
-      expect(project.layers[0].grid.preset).toBe('square');
-      expect(project.layers[0].name).toBe('Layer 1');
+  it('gives one default grid with one content for an empty grid list', () => {
+    for (const grids of [[], 'x', null, [null, 3]]) {
+      const project = normalizeProject({ grids });
+      expect(project.grids).toHaveLength(1);
+      expect(project.grids[0].grid.preset).toBe('square');
+      expect(project.grids[0].name).toBe('Grid 1');
+      expect(project.grids[0].contents).toHaveLength(1);
+      expect(project.grids[0].contents[0].name).toBe('Content 1');
     }
+  });
+
+  it('caps total contents at 8', () => {
+    const grids = Array.from({ length: 5 }, (_, gi) => ({
+      name: `G${gi}`,
+      contents: Array.from({ length: 3 }, (_, ci) => ({ name: `C${gi}-${ci}` })),
+    }));
+    const project = normalizeProject({ version: 2, grids });
+    expect(countContents(project)).toBe(8);
   });
 
   it('keeps a crop only when it is valid', () => {
@@ -334,24 +374,27 @@ describe('normalizeProject', () => {
 
   it('loads a file from a newer version best effort', () => {
     const project = normalizeProject({ version: 99, canvas: { width: 100, height: 100 } });
-    expect(project.version).toBe(1);
+    expect(project.version).toBe(2);
     expect(project.canvas.width).toBe(100);
   });
 
-  it('ships no migrations yet and never throws', () => {
-    expect(Object.keys(MIGRATIONS)).toEqual([]);
+  it('ships migration 1 -> 2 and never throws on malformed inputs', () => {
+    expect(Object.keys(MIGRATIONS)).toEqual(['1']);
     const inputs: unknown[] = [
       {},
-      { layers: [{}] },
-      { layers: [{ props: null, grid: [], content: 0, order: 5, sampling: 'area' }] },
-      { layers: [{ grid: { preset: 'radial', rings: -3, sectors: 'many', center: 4 } }] },
-      { layers: [{ content: { type: 'glyphs', font: 'Inter', chars: 12 } }] },
+      { version: 1, layers: [{}] },
+      { grids: [{}] },
+      { grids: [{ contents: [{ props: null, content: 0, order: 5 }], grid: [], sampling: 'area' }] },
+      { grids: [{ grid: { preset: 'radial', rings: -3, sectors: 'many', center: 4 } }] },
+      { grids: [{ contents: [{ content: { type: 'glyphs', font: 'Inter', chars: 12 } }] }] },
       { source: { framing: null }, adjust: { toneCurve: [[0, 0], 'x', [1]] } },
       { knobs: [{ value: 'high' }], channels: [{ expr: { op: 'if', cond: { op: 'num', value: 1 } } }] },
     ];
     for (const input of inputs) {
       expect(() => normalizeProject(input)).not.toThrow();
-      expect(normalizeProject(input).layers.length).toBeGreaterThan(0);
+      const normalized = normalizeProject(input);
+      expect(normalized.grids.length).toBeGreaterThan(0);
+      expect(normalized.grids[0].contents.length).toBeGreaterThan(0);
     }
   });
 });
@@ -374,48 +417,78 @@ describe('normalizeProps', () => {
   });
 });
 
-describe('gridFrom normalization', () => {
-  it('keeps gridFrom when valid and drops missing or self targets', () => {
-    const valid = normalizeProject({
+describe('v1 -> v2 migration', () => {
+  it('migrates a single-layer v1 document into one grid with one content preserving look', () => {
+    const v1 = {
+      version: 1,
       layers: [
-        { id: 'a', name: 'A' },
-        { id: 'b', name: 'B', gridFrom: 'a' },
+        {
+          id: 'l1',
+          name: 'Halftone',
+          visible: true,
+          opacity: 0.85,
+          blend: 'multiply',
+          grid: { preset: 'hex', columns: 48, orientation: 'flat' },
+          sampling: { mode: 'gaussian', softness: 1.5 },
+          content: { type: 'shape', shape: 'circle' },
+          props: { size: { kind: 'channel', id: 'darkness' } },
+        },
       ],
-    });
-    expect(valid.layers[1].gridFrom).toBe('a');
+    };
+    const project = normalizeProject(v1);
+    expect(project.version).toBe(2);
+    expect(project.grids).toHaveLength(1);
+    expect(project.grids[0].name).toBe('Grid 1');
+    expect(project.grids[0].visible).toBe(true);
+    expect(project.grids[0].grid).toMatchObject({ preset: 'hex', columns: 48, orientation: 'flat' });
+    expect(project.grids[0].sampling).toEqual({ mode: 'gaussian', softness: 1.5 });
+    expect(project.grids[0].contents).toHaveLength(1);
+    expect(project.grids[0].contents[0].id).toBe('l1');
+    expect(project.grids[0].contents[0].name).toBe('Halftone');
+    expect(project.grids[0].contents[0].opacity).toBe(0.85);
+    expect(project.grids[0].contents[0].blend).toBe('multiply');
 
-    const missing = normalizeProject({
-      layers: [{ id: 'a', gridFrom: 'nope' }],
-    });
-    expect(missing.layers[0].gridFrom).toBeUndefined();
-
-    const self = normalizeProject({
-      layers: [{ id: 'a', gridFrom: 'a' }],
-    });
-    expect(self.layers[0].gridFrom).toBeUndefined();
+    const flat = flattenGrids(project);
+    expect(flat).toHaveLength(1);
+    expect(flat[0].grid).toMatchObject({ preset: 'hex', columns: 48 });
   });
 
-  it('follows a chain to its root and breaks cycles on the layer that closes them', () => {
-    const chain = normalizeProject({
+  it('groups gridFrom layers into their root layer grid and breaks cycles', () => {
+    const v1 = {
+      version: 1,
       layers: [
-        { id: 'a', gridFrom: 'b' },
-        { id: 'b', gridFrom: 'c' },
-        { id: 'c' },
+        { id: 'a', name: 'Base', grid: { preset: 'square', columns: 40 } },
+        { id: 'b', name: 'Overlay', gridFrom: 'a', blend: 'screen' },
+        { id: 'c', name: 'Separate', grid: { preset: 'radial', rings: 6, sectors: 12 } },
+        { id: 'd', name: 'Chain', gridFrom: 'b' },
+        { id: 'e', name: 'Missing', gridFrom: 'nope' },
       ],
-    });
-    expect(chain.layers[0].gridFrom).toBe('c');
-    expect(chain.layers[1].gridFrom).toBe('c');
-    expect(chain.layers[2].gridFrom).toBeUndefined();
+    };
+    const project = normalizeProject(v1);
+    expect(project.grids).toHaveLength(3);
+    expect(project.grids[0].name).toBe('Grid 1');
+    expect(project.grids[0].grid).toMatchObject({ preset: 'square', columns: 40 });
+    expect(project.grids[0].contents.map((c) => c.id)).toEqual(['a', 'b', 'd']);
 
-    const cycle = normalizeProject({
+    expect(project.grids[1].name).toBe('Grid 2');
+    expect(project.grids[1].grid).toMatchObject({ preset: 'radial', rings: 6 });
+    expect(project.grids[1].contents.map((c) => c.id)).toEqual(['c']);
+
+    expect(project.grids[2].name).toBe('Grid 3');
+    expect(project.grids[2].contents.map((c) => c.id)).toEqual(['e']);
+  });
+
+  it('breaks cycles in v1 gridFrom links during migration', () => {
+    const v1 = {
+      version: 1,
       layers: [
         { id: 'a', gridFrom: 'b' },
         { id: 'b', gridFrom: 'c' },
         { id: 'c', gridFrom: 'b' },
       ],
-    });
-    expect(cycle.layers[2].gridFrom).toBeUndefined();
-    expect(cycle.layers[0].gridFrom).toBe('c');
-    expect(cycle.layers[1].gridFrom).toBe('c');
+    };
+    const project = normalizeProject(v1);
+    expect(project.grids).toHaveLength(1);
+    expect(project.grids[0].contents.map((c) => c.id)).toEqual(['c', 'a', 'b']);
   });
 });

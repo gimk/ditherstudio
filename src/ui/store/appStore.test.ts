@@ -40,7 +40,7 @@ describe('project persistence', () => {
     expect(restored).toEqual(normalizeProject(JSON.parse(JSON.stringify(project))));
     expect(restored!.canvas).toEqual({ width: 800, height: 600, background: 'transparent' });
     // The link on the colour property survives the trip.
-    expect(restored!.layers[0].props.color).toEqual({
+    expect(restored!.grids[0].contents[0].props.color).toEqual({
       kind: 'link',
       expr: { op: 'channel', id: 'color' },
     });
@@ -61,7 +61,7 @@ describe('project persistence', () => {
     expect(restored).not.toBeNull();
     expect(restored!.canvas.width).toBe(300);
     expect(restored!.canvas.height).toBe(createDefaultProject().canvas.height);
-    expect(restored!.layers).toHaveLength(1);
+    expect(restored!.grids).toHaveLength(1);
   });
 });
 
@@ -70,21 +70,21 @@ describe('safe start', () => {
     const project = createDefaultProject();
     return {
       ...project,
-      layers: [{ ...project.layers[0], grid: { ...project.layers[0].grid, columns } }],
+      grids: [{ ...project.grids[0], grid: { ...project.grids[0].grid, columns } }],
     } as typeof project;
   };
 
   it('opens a saved project with too many columns at the safe count', () => {
     const storage = fakeStorage();
     persistProject(withColumns(1000), storage);
-    const grid = loadInitialProject(storage).layers[0].grid as { columns: number };
+    const grid = loadInitialProject(storage).grids[0].grid as { columns: number };
     expect(grid.columns).toBe(SAFE_START_COLUMNS);
   });
 
   it('leaves a normal column count alone', () => {
     const storage = fakeStorage();
     persistProject(withColumns(120), storage);
-    const grid = loadInitialProject(storage).layers[0].grid as { columns: number };
+    const grid = loadInitialProject(storage).grids[0].grid as { columns: number };
     expect(grid.columns).toBe(120);
   });
 });

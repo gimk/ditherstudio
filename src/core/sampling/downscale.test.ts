@@ -118,15 +118,15 @@ describe('sampling a downscaled copy', () => {
     const copy = downscaleWorkingImage(full, 256);
 
     const project = createDefaultProject();
-    const layer = project.layers[0];
-    const grid = { ...layer.grid, preset: 'square', columns: 32 } as typeof layer.grid;
+    const gridSpec = project.grids[0];
+    const grid = { ...gridSpec.grid, preset: 'square', columns: 32 } as typeof gridSpec.grid;
     const cells = buildGrid(grid, W, H);
 
     // A cell in the copy: 256 / 32 = 8 px, the resolution rule's floor.
     expect(copy.width / 32).toBeGreaterThanOrEqual(4);
 
     const scale = (img: WorkingImage) =>
-      sampleCells(img, cells, workingTransform(img, project, W, H), layer.sampling);
+      sampleCells(img, cells, workingTransform(img, project, W, H), gridSpec.sampling);
 
     const exact = scale(full);
     const cheap = scale(copy);

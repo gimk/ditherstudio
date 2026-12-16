@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Layer } from '../document/types';
-import { createDefaultLayer, createDefaultProject } from '../document/defaults';
+import { createDefaultProject } from '../document/defaults';
+import { flattenGrids } from '../document/flatten';
 import { applyAffine, outputToImage } from '../source/transform';
 import { makeWorkingImage } from '../sampling/workingImage';
 import { runSampling, workingTransform } from './index';
@@ -28,8 +29,8 @@ describe('runSampling', () => {
   it('runs framing, grid, sampling and channels on a tiny image', () => {
     const project = createDefaultProject();
     project.canvas = { width: 4, height: 2, background: 'transparent' };
-    project.layers[0] = {
-      ...createDefaultLayer(),
+    project.grids[0] = {
+      ...project.grids[0],
       grid: {
         preset: 'square',
         columns: 4,
@@ -43,7 +44,7 @@ describe('runSampling', () => {
     };
 
     const working = makeWorkingImage(tinyImage(), 4, 2);
-    const result = runSampling(working, 4, 2, project, project.layers[0]);
+    const result = runSampling(working, 4, 2, project, flattenGrids(project)[0]);
 
     // 4 columns of 1 unit each, 2 rows.
     expect(result.cells.count).toBe(8);
@@ -93,7 +94,7 @@ describe('runSampling', () => {
     // Canvas twice the image's aspect: contain leaves bars top and bottom.
     project.canvas = { width: 40, height: 40, background: 'transparent' };
     const layer: Layer = {
-      ...createDefaultLayer(),
+      ...flattenGrids(project)[0],
       grid: {
         preset: 'square',
         columns: 4,

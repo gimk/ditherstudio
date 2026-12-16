@@ -12,7 +12,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DerivedChannel, Expr, Layer, PropValue } from '../core/document/types';
-import { createDefaultLayer, createDefaultProject } from '../core/document/defaults';
+import { createDefaultContent, createDefaultGrid, createDefaultProject } from '../core/document/defaults';
+import { flattenGrids } from '../core/document/flatten';
 import { INSTANCE_FIELD, INSTANCE_STRIDE } from '../core/instances/types';
 import { Engine, expressionKeyInputs, readKnobValues } from './pipeline';
 
@@ -39,7 +40,8 @@ const brightnessTimes = (factor: number): Expr => ({
 function layerWithColor(expr: Expr): Layer {
   const project = createDefaultProject();
   const color: PropValue = { kind: 'link', expr };
-  return { ...project.layers[0], props: { ...project.layers[0].props, color } };
+  const base = flattenGrids(project)[0];
+  return { ...base, props: { ...base.props, color } };
 }
 
 describe('expressionKeyInputs', () => {
@@ -92,9 +94,10 @@ describe('expressionKeyInputs', () => {
 
   it('has nothing to say about a constant property', () => {
     const project = createDefaultProject();
+    const base = flattenGrids(project)[0];
     const constant: Layer = {
-      ...project.layers[0],
-      props: { ...project.layers[0].props, color: { kind: 'const', value: 1 } },
+      ...base,
+      props: { ...base.props, color: { kind: 'const', value: 1 } },
     };
     const reads = expressionKeyInputs(constant, [derived('ink', 'Ink', brightnessTimes(0.5))]) as {
       props: Record<string, unknown>;
@@ -158,24 +161,40 @@ describe('multi-layer Engine', () => {
     return engine;
   }
 
-  it('computes two visible layers, skips hidden layers, and caches layer 1 when layer 2 changes', async () => {
+  it('computes two visible grids, skips hidden grids, and caches grid 1 when grid 2 changes', async () => {
     const engine = engineWith4x4();
     const base = createDefaultProject();
-    const l1 = { ...base.layers[0], id: 'l1', grid: { ...base.layers[0].grid, columns: 8 } };
-    const l2 = { ...createDefaultLayer('l2'), name: 'Layer 2', grid: { ...base.layers[0].grid, columns: 10 } };
-    const two = { ...base, layers: [l1, l2] };
+    const g1 = {
+      ...base.grids[0],
+      contents: [{ ...base.grids[0].contents[0], id: 'c1' }],
+      grid: { ...base.grids[0].grid, columns: 8 },
+    };
+    const g2 = {
+      ...createDefaultGrid('g2', 'Grid 2'),
+      grid: { ...base.grids[0].grid, columns: 10 },
+      contents: [createDefaultContent('c2', 'Content 2')],
+    };
+    const two = { ...base, grids: [g1, g2] };
 
     const f1 = await engine.update(two);
     expect(f1).not.toBeNull();
     expect(f1!.layers).toHaveLength(2);
-    expect(f1!.layers[0].id).toBe('l1');
-    expect(f1!.layers[1].id).toBe('l2');
+    expect(f1!.layers[0].id).toBe('c1');
+    expect(f1!.layers[1].id).toBe('c2');
 
-    // Snapshot layer 1 instances and edit layer 2 only
+    // Snapshot content 1 instances and edit content 2 only
     const l1DataBefore = f1!.layers[0].instances.slice(0, f1!.layers[0].count * INSTANCE_STRIDE);
     const l2Changed = {
       ...two,
-      layers: [l1, { ...l2, props: { ...l2.props, size: { kind: 'const' as const, value: 0.5 } } }],
+      grids: [
+        g1,
+        {
+          ...g2,
+          contents: [
+            { ...g2.contents[0], props: { ...g2.contents[0].props, size: { kind: 'const' as const, value: 0.5 } } },
+          ],
+        },
+      ],
     };
     const f2 = await engine.update(l2Changed);
     expect(f2).not.toBeNull();
@@ -183,23 +202,25 @@ describe('multi-layer Engine', () => {
     expect(f2!.timings.sample).toBe(0);
     expect(f2!.layers[0].instances.slice(0, f2!.layers[0].count * INSTANCE_STRIDE)).toEqual(l1DataBefore);
 
-    // Hide layer 1 -> only layer 2 in frame
-    const hidden = { ...two, layers: [{ ...l1, visible: false }, l2] };
+    // Hide grid 1 -> only content 2 in frame
+    const hidden = { ...two, grids: [{ ...g1, visible: false }, g2] };
     const f3 = await engine.update(hidden);
     expect(f3!.layers).toHaveLength(1);
-    expect(f3!.layers[0].id).toBe('l2');
+    expect(f3!.layers[0].id).toBe('c2');
   });
 
-  it('gives a gridFrom layer the exact same cell centres as its source', async () => {
+  it('gives two contents in the same grid the exact same cell centres', async () => {
     const engine = engineWith4x4();
     const base = createDefaultProject();
-    const l1 = { ...base.layers[0], id: 'l1', grid: { ...base.layers[0].grid, columns: 6, rotation: 15 } };
-    const l2 = {
-      ...createDefaultLayer('l2'),
-      gridFrom: 'l1',
-      grid: { ...base.layers[0].grid, columns: 20, rotation: 0 },
+    const g1 = {
+      ...base.grids[0],
+      grid: { ...base.grids[0].grid, columns: 6, rotation: 15 },
+      contents: [
+        { ...base.grids[0].contents[0], id: 'c1' },
+        createDefaultContent('c2', 'Content 2'),
+      ],
     };
-    const frame = await engine.update({ ...base, layers: [l1, l2] });
+    const frame = await engine.update({ ...base, grids: [g1] });
     expect(frame!.layers).toHaveLength(2);
     expect(frame!.layers[1].count).toBe(frame!.layers[0].count);
     for (let i = 0; i < frame!.layers[0].count; i += 1) {

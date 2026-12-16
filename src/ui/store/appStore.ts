@@ -15,8 +15,9 @@ import { createContext, createElement, useContext, useSyncExternalStore } from '
 import type { ReactNode } from 'react';
 
 import { createDefaultProject } from '../../core/document/defaults';
+import { defaultSelectedContentId, findContent } from '../../core/document/layers';
 import { normalizeProject } from '../../core/document/normalize';
-import type { Layer, Project } from '../../core/document/types';
+import type { ContentLayer, GridLayer, Project } from '../../core/document/types';
 import { createDocumentStore } from './documentStore';
 import type { DocumentStore } from './documentStore';
 
@@ -89,13 +90,16 @@ export const SAFE_START_COLUMNS = 500;
  */
 export function withSafeColumns(project: Project): Project {
   let changed = false;
-  const layers = project.layers.map((layer) => {
-    const grid = layer.grid as { columns?: unknown };
-    if (typeof grid.columns !== 'number' || grid.columns <= SAFE_START_COLUMNS) return layer;
+  const grids = project.grids.map((gridLayer) => {
+    const grid = gridLayer.grid as { columns?: unknown };
+    if (typeof grid.columns !== 'number' || grid.columns <= SAFE_START_COLUMNS) return gridLayer;
     changed = true;
-    return { ...layer, grid: { ...layer.grid, columns: SAFE_START_COLUMNS } } as typeof layer;
+    return {
+      ...gridLayer,
+      grid: { ...gridLayer.grid, columns: SAFE_START_COLUMNS },
+    } as typeof gridLayer;
   });
-  return changed ? { ...project, layers } : project;
+  return changed ? { ...project, grids } : project;
 }
 
 /** The project to open with: the stored one when there is one, else the default. */
@@ -225,16 +229,34 @@ export interface UiState {
    * it just has no bars and cannot run auto levels.
    */
   imageHistogram: Uint32Array | undefined;
-  /** Selected layer id, or null to select the top layer. */
-  selectedLayerId: string | null;
+  /** Selected content id, or null to select the top content of the top grid. */
+  selectedContentId: string | null;
 }
 
-export function resolveSelectedLayer(project: Project, selectedLayerId: string | null): Layer {
-  if (selectedLayerId) {
-    const found = project.layers.find((l) => l.id === selectedLayerId);
-    if (found) return found;
+export interface SelectedLocation {
+  grid: GridLayer;
+  gridIndex: number;
+  content: ContentLayer;
+  contentIndex: number;
+  /** Index in `flattenGrids(project)`. */
+  flatIndex: number;
+}
+
+export function resolveSelectedContent(
+  project: Project,
+  selectedContentId: string | null,
+): SelectedLocation {
+  const id =
+    selectedContentId && findContent(project, selectedContentId)
+      ? selectedContentId
+      : defaultSelectedContentId(project);
+  const loc = findContent(project, id)!;
+  let flatIndex = 0;
+  for (let gi = 0; gi < loc.gridIndex; gi += 1) {
+    flatIndex += project.grids[gi].contents.length;
   }
-  return project.layers[project.layers.length - 1];
+  flatIndex += loc.contentIndex;
+  return { ...loc, flatIndex };
 }
 
 export function createDefaultUiState(): UiState {
@@ -245,7 +267,7 @@ export function createDefaultUiState(): UiState {
     cropEditing: false,
     dropping: false,
     imageHistogram: undefined,
-    selectedLayerId: null,
+    selectedContentId: null,
   };
 }
 

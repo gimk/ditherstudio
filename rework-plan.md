@@ -497,13 +497,13 @@ Plain JSON, versioned, every field optional with a default, so old files keep lo
 
 ```ts
 interface Project {
-  version: 1;
+  version: 2;
   source: SourceSpec;
   adjust: AdjustSpec;               // image-level tone and filters (§4.2)
   canvas: CanvasSpec;
   knobs: Knob[];
-  channels: DerivedChannel[];       // user-named formulas, shared by all layers
-  layers: Layer[];                  // v1 UI: exactly one
+  channels: DerivedChannel[];       // user-named formulas, shared by all contents
+  grids: GridLayer[];               // bottom to top, at least 1 grid with 1 content, max 8 contents total
 }
 
 interface SourceSpec {
@@ -520,18 +520,25 @@ interface CanvasSpec {
   background: Color | 'transparent';
 }
 
-interface Layer {
+interface GridLayer {
+  id: string;
+  name: string;                     // "Grid 1", "Grid 2"… by default
+  visible: boolean;                 // hides all its contents
+  grid: GridSpec;
+  sampling: SamplingSpec;
+  contents: ContentLayer[];         // bottom to top, at least 1
+}
+
+interface ContentLayer {
   id: string;
   name: string;
   visible: boolean;
   opacity: number;
-  blend: BlendMode;                 // how this layer composites onto those below
-  grid: GridSpec;
-  sampling: SamplingSpec;
+  blend: BlendMode;                 // how it composites onto everything below it
   content: ContentSpec;
   props: Partial<Record<PropertyId, PropValue>>;  // absent = content default
   order: DrawOrder;
-  innerBlend: BlendMode;            // how this layer's own instances overlap
+  innerBlend: BlendMode;            // how this content's own instances overlap
 }
 
 type GridSpec =
@@ -827,6 +834,7 @@ renderer regressions.
 | 5b — UI pass: canvas-first shell, Darkroom look | done | (this commit) |
 | 6 — Export | done | `7608fce` |
 | 7 — Multiple layers | done | (this commit) |
+| 7b — Grid stack | done | (this commit) |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
 Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
@@ -1028,9 +1036,11 @@ a new content type works on every grid, with every link. The looks named under
 - **Milestone:** CMY color halftone as a three-layer recipe.
 - **Status:** done. See §12.1. Decisions: 1–8 layers; `Layer.gridFrom?: string` instead of `{ sameAs }` (normalized to root, cycles broken); per-layer engine stage caches and per-layer glyph atlas / image set maps; WebGL2 offscreen FBO composite pass for all 6 blend modes (`normal`, `multiply`, `screen`, `overlay`, `add`, `difference`) with a direct single-pass fast path for 1 visible layer at opacity 1 and blend normal; `cyan`, `magenta`, `yellow`, `black` channels implemented (`1 - sRGB` for CMY, `1 - max` for K); Layers panel (`Y` dock popover and `Layers` sheet tab); `Color halftone (CMY)` 3-layer recipe. Known limits: `overlay` and `difference` still fall back to `normal` for `innerBlend` (only layer-level composite supports them); `selectedLayerId` is UI-only and not persisted across reloads.
 
----
+### Phase 7b — grid stack
+- Grids as layers: `Project` (version 2) holds `grids: GridLayer[]`, and each grid holds `contents: ContentLayer[]` (max 8 contents total, at least 1 grid with 1 content). `flattenGrids` produces the flat `Layer[]` for the engine, renderer, exporters, and inspect, with cells and samples computed once per grid.
+- **Status:** done. See §12.1. Decisions: v1 -> v2 migration groups `gridFrom` layers into their root layer's grid (which can change stack order for interleaved old layers); separate Layers dock button (`Y`), popover, and sheet tab removed; tree stack with pointer drag-and-drop (grids and contents) lives at the top of the Grid step. Known limits: same `innerBlend` (`overlay`/`difference`) and UI-only selection limits as Phase 7.
 
-## 13. Decisions and open questions
+---
 
 ### Decided
 

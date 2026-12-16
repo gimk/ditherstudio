@@ -11,6 +11,7 @@ import type { Chain, ChainSource, ParamValue, Step } from '../../../core/expr/ch
 import { chainPrefixes, defaultChainFor, newUid } from '../../../core/expr/chain';
 import { COMBINE_MODES, sourceInfo, stepInfo } from '../../../core/expr/catalog';
 import { newId } from '../../../core/document/defaults';
+import { findContent } from '../../../core/document/layers';
 
 /** Names the editor needs to turn ids into words. */
 export interface NameLookup {
@@ -343,14 +344,17 @@ export function deleteKnob(project: Project, id: string): Project {
     ...project,
     knobs: project.knobs.filter((entry) => entry.id !== id),
     channels: project.channels.map((channel) => ({ ...channel, expr: sub(channel.expr) })),
-    layers: project.layers.map((layer) => {
-      const props = { ...layer.props };
-      for (const key of Object.keys(props) as PropertyId[]) {
-        const value = props[key];
-        if (value && value.kind === 'link') props[key] = { ...value, expr: sub(value.expr) };
-      }
-      return { ...layer, props };
-    }),
+    grids: project.grids.map((grid) => ({
+      ...grid,
+      contents: grid.contents.map((layer) => {
+        const props = { ...layer.props };
+        for (const key of Object.keys(props) as PropertyId[]) {
+          const value = props[key];
+          if (value && value.kind === 'link') props[key] = { ...value, expr: sub(value.expr) };
+        }
+        return { ...layer, props };
+      }),
+    })),
   };
 }
 
@@ -483,10 +487,12 @@ export function refersToKnob(node: unknown, id: string): boolean {
 export function knobUsage(
   project: Project,
   id: string,
-  layerId?: string,
+  contentId?: string,
 ): { props: PropertyId[]; channels: string[] } {
   const props: PropertyId[] = [];
-  const layer = layerId ? project.layers.find((l) => l.id === layerId) : project.layers[0];
+  const layer =
+    (contentId ? findContent(project, contentId)?.content : null) ??
+    project.grids[0]?.contents[0];
   if (layer) {
     for (const key of Object.keys(layer.props) as PropertyId[]) {
       const value = layer.props[key];
@@ -497,9 +503,11 @@ export function knobUsage(
   return { props, channels };
 }
 
-/** How many properties of the layer follow a link. */
-export function linkedCount(project: Project, layerId?: string): number {
-  const layer = layerId ? project.layers.find((l) => l.id === layerId) : project.layers[0];
+/** How many properties of the content follow a link. */
+export function linkedCount(project: Project, contentId?: string): number {
+  const layer =
+    (contentId ? findContent(project, contentId)?.content : null) ??
+    project.grids[0]?.contents[0];
   if (!layer) return 0;
   return Object.values(layer.props).filter((value) => value?.kind === 'link').length;
 }

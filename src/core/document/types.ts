@@ -366,9 +366,31 @@ export type DrawOrder =
   | { by: 'value'; expr: Expr; descending: boolean };
 
 /* -------------------------------------------------------------------------- */
-/* Layer and project                                                          */
+/* Grids, contents, flat render layer, and project                            */
 /* -------------------------------------------------------------------------- */
 
+export interface ContentLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  blend: BlendMode; // how it composites onto everything below it
+  content: ContentSpec;
+  props: Partial<Record<PropertyId, PropValue>>; // absent = content default
+  order: DrawOrder;
+  innerBlend: BlendMode; // how this content's own instances overlap
+}
+
+export interface GridLayer {
+  id: string;
+  name: string; // "Grid 1", "Grid 2"… by default
+  visible: boolean; // hides all its contents
+  grid: GridSpec;
+  sampling: SamplingSpec;
+  contents: ContentLayer[]; // bottom to top, at least 1
+}
+
+/** Flat render form produced by `flattenGrids(project)` for engine, renderer, exporters and inspect. */
 export interface Layer {
   id: string;
   name: string;
@@ -376,8 +398,6 @@ export interface Layer {
   opacity: number;
   blend: BlendMode; // how this layer composites onto those below
   grid: GridSpec;
-  /** Optional id of another layer whose `grid` this layer shares. */
-  gridFrom?: string;
   sampling: SamplingSpec;
   content: ContentSpec;
   props: Partial<Record<PropertyId, PropValue>>; // absent = content default
@@ -400,11 +420,11 @@ export interface Knob {
 }
 
 export interface Project {
-  version: 1;
+  version: 2;
   source: SourceSpec;
   adjust: AdjustSpec;
   canvas: CanvasSpec;
   knobs: Knob[];
-  channels: DerivedChannel[]; // user-named formulas, shared by all layers
-  layers: Layer[]; // 1 to 8 layers, bottom to top
+  channels: DerivedChannel[]; // user-named formulas, shared by all contents
+  grids: GridLayer[]; // bottom to top, at least 1 grid with at least 1 content, max 8 contents total
 }

@@ -11,7 +11,7 @@ import type { Knob } from '../../core/document/types';
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
 import { NumberInput, PrecisionSlider } from '../widgets/controlPrimitives';
 import { Hint, useGestureEnd } from './controlKit';
-import { useDocumentSlice, useSelectedLayerId, useUpdateProject } from './layerEdit';
+import { useDocumentSlice, useSelectedContentId, useUpdateProject } from './layerEdit';
 import { deleteKnob, knobUsage, uniqueKnobName } from './links/linkModel';
 import { propertyLabel } from './PropertiesSection';
 
@@ -170,7 +170,7 @@ const KnobRow: React.FC<{
 export const KnobsControls: React.FC = () => {
   const knobs = useDocumentSlice((project) => project.knobs);
   const project = useDocumentSlice((current) => current);
-  const selectedLayerId = useSelectedLayerId();
+  const selectedContentId = useSelectedContentId();
   const update = useUpdateProject();
 
   if (knobs.length === 0) {
@@ -185,7 +185,7 @@ export const KnobsControls: React.FC = () => {
           knob={knob}
           knobs={knobs}
           usedBy={(() => {
-            const usage = knobUsage(project, knob.id, selectedLayerId);
+            const usage = knobUsage(project, knob.id, selectedContentId);
             return [...usage.props.map(propertyLabel), ...usage.channels];
           })()}
           onPatch={(patch, coalesceKey) =>

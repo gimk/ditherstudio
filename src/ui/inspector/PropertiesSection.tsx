@@ -352,13 +352,16 @@ const PropertyRow: React.FC<{
       (project) => ({
         ...project,
         knobs: opts?.knob ? [...project.knobs, opts.knob] : project.knobs,
-        layers: project.layers.map((entry, index) => {
-          if (index !== 0) return entry;
-          const props = { ...entry.props };
-          if (next === null) delete props[def.prop];
-          else props[def.prop] = next;
-          return { ...entry, props };
-        }),
+        grids: project.grids.map((grid) => ({
+          ...grid,
+          contents: grid.contents.map((entry) => {
+            if (entry.id !== layer.id) return entry;
+            const props = { ...entry.props };
+            if (next === null) delete props[def.prop];
+            else props[def.prop] = next;
+            return { ...entry, props };
+          }),
+        })),
       }),
       opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : undefined,
     );

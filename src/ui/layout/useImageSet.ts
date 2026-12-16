@@ -14,6 +14,7 @@ import {
   subscribeImageSets,
   type ImageSetData,
 } from '../../assets/imageSetAnalysis';
+import { flattenGrids } from '../../core/document/flatten';
 import type { Project } from '../../core/document/types';
 import { useDocument, useDocumentStore } from '../store/documentStore';
 
@@ -30,7 +31,7 @@ export interface ImageSetsResult {
 
 function selectImageSetRequests(project: Project): string {
   const parts: string[] = [];
-  for (const layer of project.layers) {
+  for (const layer of flattenGrids(project)) {
     if (layer.visible && layer.content.type === 'images' && layer.content.setId !== '') {
       parts.push(`${layer.id}\0${layer.content.setId}`);
     }
@@ -45,7 +46,7 @@ export function useImageSets(): ImageSetsResult {
   const requests = useMemo(() => {
     const map = new Map<string, string>();
     const project = store.getState();
-    for (const layer of project.layers) {
+    for (const layer of flattenGrids(project)) {
       if (layer.visible && layer.content.type === 'images' && layer.content.setId !== '') {
         map.set(layer.id, layer.content.setId);
       }

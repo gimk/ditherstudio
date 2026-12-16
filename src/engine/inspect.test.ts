@@ -249,12 +249,18 @@ function greyImage(size = 64): Uint8ClampedArray {
 /** A project that draws `columns` square cells with a link of `expr` on size. */
 function linked(cols: number, expr: Expr, knobs: Project['knobs'] = []): Project {
   const base = createDefaultProject();
-  const layer = base.layers[0];
-  const grid = layer.grid.preset === 'square' ? { ...layer.grid, columns: cols } : layer.grid;
+  const gridLayer = base.grids[0];
+  const grid = gridLayer.grid.preset === 'square' ? { ...gridLayer.grid, columns: cols } : gridLayer.grid;
   return {
     ...base,
     knobs,
-    layers: [{ ...layer, grid, props: { size: { kind: 'link', expr } } }],
+    grids: [
+      {
+        ...gridLayer,
+        grid,
+        contents: [{ ...gridLayer.contents[0], props: { size: { kind: 'link', expr } } }],
+      },
+    ],
   };
 }
 

@@ -1049,6 +1049,72 @@
   color: var(--color-text-3);
 }
 
+.rework-stack-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rework-grid-group {
+  display: flex;
+  flex-direction: column;
+  border-bottom: var(--size-hairline) solid var(--color-line);
+}
+
+.rework-grid-group:last-child {
+  border-bottom: 0;
+}
+
+.rework-grid-row {
+  background: var(--color-surface);
+}
+
+.rework-grid-row.is-grid-active .rework-layer-name {
+  color: var(--color-text);
+  font-weight: var(--weight-strong);
+}
+
+.rework-grid-row:not(.is-grid-active) .rework-layer-name {
+  color: var(--color-text-2);
+}
+
+.rework-content-row {
+  padding-left: var(--space-5);
+  border-top: var(--size-hairline) solid var(--color-line);
+  border-bottom: 0;
+}
+
+.rework-collapse-btn {
+  flex: 0 0 auto;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  padding: 0;
+}
+
+.rework-layer-row.is-dragging {
+  opacity: 0.45;
+}
+
+.rework-drop-line {
+  height: var(--size-indicator);
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.rework-drop-line-indent {
+  margin-left: var(--space-5);
+}
+
+.cf-sheet-context {
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
 .rework-layers-props {
   display: flex;
   flex-direction: column;

@@ -25,6 +25,7 @@ import type {
   CanvasSpec,
   ChannelId,
   Color,
+  ContentLayer,
   ContentSpec,
   ContentType,
   DerivedChannel,
@@ -33,10 +34,10 @@ import type {
   FontRef,
   FunctionId,
   GridCommon,
+  GridLayer,
   GridPreset,
   GridSpec,
   Knob,
-  Layer,
   LevelsSpec,
   NormalizedRect,
   Project,
@@ -49,10 +50,12 @@ import type {
   Vec2,
 } from './types';
 import {
-  createDefaultLayer,
+  createDefaultContent,
+  createDefaultGrid,
   createDefaultProject,
   DEFAULT_COLUMNS,
   DEFAULT_GRID_COMMON,
+  MAX_CONTENTS,
   newId,
 } from './defaults';
 
@@ -60,22 +63,183 @@ import {
 /* Version and migrations                                                     */
 /* -------------------------------------------------------------------------- */
 
-export const CURRENT_VERSION = 1 as const;
+export const CURRENT_VERSION = 2 as const;
+
+/** Legacy v1 layer shape used only for `1 -> 2` migration. */
+interface LegacyV1Layer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  blend: BlendMode;
+  grid: GridSpec;
+  gridFrom?: string;
+  sampling: SamplingSpec;
+  content: ContentSpec;
+  props: Partial<Record<PropertyId, PropValue>>;
+  order: DrawOrder;
+  innerBlend: BlendMode;
+}
+
+function normalizeLegacyV1Layer(input: unknown): LegacyV1Layer | null {
+  if (!isObj(input)) return null;
+  const dGrid = createDefaultGrid();
+  const dContent = createDefaultContent();
+  const layer: LegacyV1Layer = {
+    id: str(input.id, '') || newId(),
+    name: str(input.name, 'Layer 1'),
+    visible: bool(input.visible, dContent.visible),
+    opacity: clamp01(num(input.opacity, dContent.opacity)),
+    blend: blend(input.blend, dContent.blend),
+    grid: normalizeGrid(input.grid),
+    sampling: normalizeSampling(input.sampling),
+    content: normalizeContent(input.content),
+    props: input.props === undefined ? normalizeProps(dContent.props) : normalizeProps(input.props),
+    order: normalizeOrder(input.order),
+    innerBlend: blend(input.innerBlend, dContent.innerBlend),
+  };
+  if (typeof input.gridFrom === 'string' && input.gridFrom !== '') {
+    layer.gridFrom = input.gridFrom;
+  }
+  void dGrid;
+  return layer;
+}
+
+/**
+ * Resolves `gridFrom` references across legacy v1 layers in place:
+ * - drops `gridFrom` when the target does not exist or is the layer itself;
+ * - follows chains to their root;
+ * - breaks cycles by dropping `gridFrom` on the layer that closes the cycle.
+ */
+function normalizeLegacyGridFromLinks(layers: LegacyV1Layer[]): void {
+  const byId = new Map<string, LegacyV1Layer>();
+  for (const layer of layers) {
+    if (!byId.has(layer.id)) byId.set(layer.id, layer);
+  }
+
+  for (const layer of layers) {
+    if (!layer.gridFrom) continue;
+    const visited = new Set<string>([layer.id]);
+    let curr: LegacyV1Layer | undefined = layer;
+    let root: LegacyV1Layer | undefined;
+
+    while (curr?.gridFrom) {
+      const target = byId.get(curr.gridFrom);
+      if (!target) {
+        if (curr === layer) delete layer.gridFrom;
+        else root = curr;
+        break;
+      }
+      if (visited.has(target.id)) {
+        delete curr.gridFrom;
+        root = curr === layer ? undefined : curr;
+        break;
+      }
+      visited.add(target.id);
+      curr = target;
+      if (!curr.gridFrom) {
+        root = curr;
+        break;
+      }
+    }
+
+    if (root && root.id !== layer.id) {
+      layer.gridFrom = root.id;
+    } else {
+      delete layer.gridFrom;
+    }
+  }
+}
+
+function v1LayerToContent(layer: LegacyV1Layer): ContentLayer {
+  return {
+    id: layer.id,
+    name: layer.name,
+    visible: layer.visible,
+    opacity: layer.opacity,
+    blend: layer.blend,
+    content: layer.content,
+    props: layer.props,
+    order: layer.order,
+    innerBlend: layer.innerBlend,
+  };
+}
 
 /**
  * Migrations, keyed by the version they migrate *from*.
  *
- * Empty today because version 1 is the first document format. When the format
- * changes, add `2: (doc) => ...` to upgrade a version 2-shaped file to the shape
- * expected by the defaults below. Migrations run before the defaults are filled.
+ * `1`: upgrades v1 flat `layers` (with optional `gridFrom`) into v2 `grids`,
+ * where each grid holds one or more `contents`. Note: grouping `gridFrom`
+ * layers into their root layer's grid can change the stack order of interleaved
+ * old layers.
  */
 export const MIGRATIONS: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> =
-  {};
+  {
+    1: (doc) => {
+      const rawLayers = Array.isArray(doc.layers) ? doc.layers : [];
+      const legacyLayers: LegacyV1Layer[] = [];
+      for (const raw of rawLayers) {
+        const layer = normalizeLegacyV1Layer(raw);
+        if (layer) legacyLayers.push(layer);
+      }
+      normalizeLegacyGridFromLinks(legacyLayers);
+
+      const grids: GridLayer[] = [];
+      const rootToGrid = new Map<string, GridLayer>();
+
+      // Pass 1: every root layer (no `gridFrom`) starts a new grid.
+      for (const layer of legacyLayers) {
+        if (layer.gridFrom) continue;
+        const grid: GridLayer = {
+          id: newId(),
+          name: `Grid ${grids.length + 1}`,
+          visible: true,
+          grid: layer.grid,
+          sampling: layer.sampling,
+          contents: [v1LayerToContent(layer)],
+        };
+        grids.push(grid);
+        rootToGrid.set(layer.id, grid);
+      }
+
+      // Pass 2: layers with a valid `gridFrom` join their root layer's grid at the top.
+      for (const layer of legacyLayers) {
+        if (!layer.gridFrom) continue;
+        const targetGrid = rootToGrid.get(layer.gridFrom);
+        if (targetGrid) {
+          targetGrid.contents.push(v1LayerToContent(layer));
+        } else {
+          const grid: GridLayer = {
+            id: newId(),
+            name: `Grid ${grids.length + 1}`,
+            visible: true,
+            grid: layer.grid,
+            sampling: layer.sampling,
+            contents: [v1LayerToContent(layer)],
+          };
+          grids.push(grid);
+          rootToGrid.set(layer.id, grid);
+        }
+      }
+
+      const next: Record<string, unknown> = { ...doc, version: 2, grids };
+      delete next.layers;
+      return next;
+    },
+  };
 
 /** Run every migration from the file's version up to CURRENT_VERSION, best effort. */
 function applyMigrations(doc: Record<string, unknown>): Record<string, unknown> {
   const raw = doc.version;
-  const from = typeof raw === 'number' && Number.isFinite(raw) ? raw : CURRENT_VERSION;
+  let from: number;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    from = raw;
+  } else if ('layers' in doc && !('grids' in doc)) {
+    // Unversioned v1-shaped partial document.
+    from = 1;
+  } else {
+    from = CURRENT_VERSION;
+  }
   let out = doc;
   for (let v = from; v < CURRENT_VERSION; v += 1) {
     const migrate = MIGRATIONS[v];
@@ -597,85 +761,65 @@ export function normalizeChannels(input: unknown): DerivedChannel[] {
   return out;
 }
 
-export function normalizeLayer(input: unknown): Layer | null {
+export function normalizeContentLayer(input: unknown): ContentLayer | null {
   if (!isObj(input)) return null;
-  const d = createDefaultLayer();
-  const layer: Layer = {
+  const d = createDefaultContent();
+  return {
     id: str(input.id, '') || newId(),
     name: str(input.name, d.name),
     visible: bool(input.visible, d.visible),
     opacity: clamp01(num(input.opacity, d.opacity)),
     blend: blend(input.blend, d.blend),
-    grid: normalizeGrid(input.grid),
-    sampling: normalizeSampling(input.sampling),
     content: normalizeContent(input.content),
     props: input.props === undefined ? normalizeProps(d.props) : normalizeProps(input.props),
     order: normalizeOrder(input.order),
     innerBlend: blend(input.innerBlend, d.innerBlend),
   };
-  if (typeof input.gridFrom === 'string' && input.gridFrom !== '') {
-    layer.gridFrom = input.gridFrom;
-  }
-  return layer;
 }
 
-/**
- * Resolves `gridFrom` references across layers in place:
- * - drops `gridFrom` when the target does not exist or is the layer itself;
- * - follows chains to their root;
- * - breaks cycles by dropping `gridFrom` on the layer that closes the cycle.
- */
-export function normalizeGridFromLinks(layers: Layer[]): void {
-  const byId = new Map<string, Layer>();
-  for (const layer of layers) {
-    if (!byId.has(layer.id)) byId.set(layer.id, layer);
+export function normalizeGridLayer(input: unknown, fallbackIndex: number = 1): GridLayer | null {
+  if (!isObj(input)) return null;
+  const d = createDefaultGrid();
+  const rawContents = Array.isArray(input.contents) ? input.contents : [];
+  const contents: ContentLayer[] = [];
+  for (const raw of rawContents) {
+    const c = normalizeContentLayer(raw);
+    if (c) contents.push(c);
   }
-
-  for (const layer of layers) {
-    if (!layer.gridFrom) continue;
-    const visited = new Set<string>([layer.id]);
-    let curr: Layer | undefined = layer;
-    let root: Layer | undefined;
-
-    while (curr?.gridFrom) {
-      const target = byId.get(curr.gridFrom);
-      if (!target) {
-        if (curr === layer) delete layer.gridFrom;
-        else root = curr;
-        break;
-      }
-      if (visited.has(target.id)) {
-        delete curr.gridFrom;
-        root = curr === layer ? undefined : curr;
-        break;
-      }
-      visited.add(target.id);
-      curr = target;
-      if (!curr.gridFrom) {
-        root = curr;
-        break;
-      }
-    }
-
-    if (root && root.id !== layer.id) {
-      layer.gridFrom = root.id;
-    } else {
-      delete layer.gridFrom;
-    }
-  }
+  return {
+    id: str(input.id, '') || newId(),
+    name: str(input.name, `Grid ${fallbackIndex}`),
+    visible: bool(input.visible, d.visible),
+    grid: normalizeGrid(input.grid),
+    sampling: normalizeSampling(input.sampling),
+    contents: contents.length > 0 ? contents : [createDefaultContent()],
+  };
 }
 
-export function normalizeLayers(input: unknown): Layer[] {
-  const out: Layer[] = [];
+export function normalizeGrids(input: unknown): GridLayer[] {
+  const out: GridLayer[] = [];
   if (Array.isArray(input)) {
     for (const raw of input) {
-      const layer = normalizeLayer(raw);
-      if (layer) out.push(layer);
+      const grid = normalizeGridLayer(raw, out.length + 1);
+      if (grid) out.push(grid);
     }
   }
-  const layers = out.length > 0 ? out : [createDefaultLayer()];
-  normalizeGridFromLinks(layers);
-  return layers;
+  if (out.length === 0) return [createDefaultGrid()];
+
+  // Enforce the MAX_CONTENTS limit across the whole project.
+  let remaining = MAX_CONTENTS;
+  const capped: GridLayer[] = [];
+  for (const grid of out) {
+    if (remaining <= 0) break;
+    if (grid.contents.length <= remaining) {
+      capped.push(grid);
+      remaining -= grid.contents.length;
+    } else {
+      capped.push({ ...grid, contents: grid.contents.slice(0, remaining) });
+      remaining = 0;
+    }
+  }
+  return capped.length > 0 ? capped : [createDefaultGrid()];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -697,6 +841,6 @@ export function normalizeProject(input: unknown): Project {
     canvas: normalizeCanvas(doc.canvas),
     knobs: normalizeKnobs(doc.knobs),
     channels: normalizeChannels(doc.channels),
-    layers: normalizeLayers(doc.layers),
+    grids: normalizeGrids(doc.grids),
   };
 }

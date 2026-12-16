@@ -182,14 +182,16 @@ export interface ChannelUse {
  */
 export function channelUses(project: Project, id: string): ChannelUse[] {
   const uses: ChannelUse[] = [];
-  for (const layer of project.layers) {
-    for (const [prop, value] of Object.entries(layer.props)) {
-      if (value && value.kind === 'link' && referencesDerived(value.expr, id)) {
-        uses.push({ prop, layerId: layer.id });
+  for (const grid of project.grids) {
+    for (const content of grid.contents) {
+      for (const [prop, value] of Object.entries(content.props)) {
+        if (value && value.kind === 'link' && referencesDerived(value.expr, id)) {
+          uses.push({ prop, layerId: content.id });
+        }
       }
-    }
-    if (layer.order.by === 'value' && referencesDerived(layer.order.expr, id)) {
-      uses.push({ prop: 'order', layerId: layer.id });
+      if (content.order.by === 'value' && referencesDerived(content.order.expr, id)) {
+        uses.push({ prop: 'order', layerId: content.id });
+      }
     }
   }
   return uses;
@@ -216,13 +218,16 @@ export function deleteChannel(project: Project, id: string): Project {
       .map((entry) =>
         referencesDerived(entry.expr, id) ? { ...entry, expr: replaceIn(entry.expr) } : entry,
       ),
-    layers: project.layers.map((layer) => ({
-      ...layer,
-      props: replaceInProps(layer.props, replaceIn),
-      order:
-        layer.order.by === 'value'
-          ? { ...layer.order, expr: replaceIn(layer.order.expr) }
-          : layer.order,
+    grids: project.grids.map((grid) => ({
+      ...grid,
+      contents: grid.contents.map((content) => ({
+        ...content,
+        props: replaceInProps(content.props, replaceIn),
+        order:
+          content.order.by === 'value'
+            ? { ...content.order, expr: replaceIn(content.order.expr) }
+            : content.order,
+      })),
     })),
   };
 }

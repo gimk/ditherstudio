@@ -22,9 +22,8 @@ interface DockItem {
 
 const SOURCE_ITEM: DockItem = { id: 'source', label: 'Source', key: 'S' };
 
-/** The level and the steps that act on the selected layer: no separators inside. */
+/** The steps that act on the selected grid / content: no separators inside. */
 const LAYER_ITEMS: readonly DockItem[] = [
-  { id: 'layers', label: 'Layers', key: 'Y' },
   { id: 'grid', label: 'Grid', key: 'G' },
   { id: 'content', label: 'Content', key: 'C' },
   { id: 'drive', label: 'Drive', key: 'D' },

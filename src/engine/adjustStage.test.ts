@@ -51,10 +51,25 @@ function engineWithImage(): Engine {
 
 function withAdjust(adjust: AdjustSpec, layer?: Partial<Layer>): Project {
   const project = createDefaultProject();
+  const [grid] = project.grids;
+  const [content] = grid.contents;
   return {
     ...project,
     adjust,
-    layers: [{ ...project.layers[0], ...layer }],
+    grids: [
+      {
+        ...grid,
+        grid: layer?.grid ?? grid.grid,
+        sampling: layer?.sampling ?? grid.sampling,
+        contents: [
+          {
+            ...content,
+            ...(layer?.props ? { props: layer.props } : {}),
+            ...(layer?.content ? { content: layer.content } : {}),
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -97,10 +112,18 @@ describe('the adjust stage', () => {
 
     const edited: Project = {
       ...project,
-      layers: [
+      grids: [
         {
-          ...project.layers[0],
-          props: { ...project.layers[0].props, color: { kind: 'const', value: { r: 1, g: 0, b: 0, a: 1 } } },
+          ...project.grids[0],
+          contents: [
+            {
+              ...project.grids[0].contents[0],
+              props: {
+                ...project.grids[0].contents[0].props,
+                color: { kind: 'const', value: { r: 1, g: 0, b: 0, a: 1 } },
+              },
+            },
+          ],
         },
       ],
     };
@@ -115,7 +138,7 @@ describe('the adjust stage', () => {
   it('re-runs sampling but not the working copy when the grid changes', async () => {
     const engine = engineWithImage();
     await engine.update(withAdjust({ brightness: 20 }));
-    const base = createDefaultProject().layers[0].grid;
+    const base = createDefaultProject().grids[0].grid;
     const grid = { ...base, columns: 40 } as typeof base;
     const denser = await engine.update(withAdjust({ brightness: 20 }, { grid }));
     expect(denser).not.toBeNull();

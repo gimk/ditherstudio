@@ -13,7 +13,11 @@ import { ArrowRight, X } from 'lucide-react';
 import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
-import { LayersPanel } from '../../inspector/LayersPanel';
+import {
+  useSelectedContent,
+  useSelectedGrid,
+  useTotalContentCount,
+} from '../../inspector/layerEdit';
 import { LooksGrid } from '../../inspector/RecipeBar';
 import { LinkedBadge } from './LinkedBadge';
 import { SourceQuick } from './SourceViews';
@@ -28,7 +32,6 @@ const TITLES: Record<PopoverId, string> = {
   grid: '1 Grid',
   content: '2 Content',
   drive: '3 Drive',
-  layers: 'Layers',
   looks: 'Looks',
 };
 
@@ -49,8 +52,6 @@ function renderBody(id: PopoverId): React.ReactNode {
       return <ContentStep compact />;
     case 'drive':
       return <DriveStep compact />;
-    case 'layers':
-      return <LayersPanel />;
     case 'looks':
       return <LooksGrid onPicked={closePopover} />;
   }
@@ -85,6 +86,9 @@ export const StepTitle: React.FC<{ text: string }> = ({ text }) => {
 
 export const Popover: React.FC = () => {
   const popover = useShell((state) => state.popover);
+  const totalContents = useTotalContentCount();
+  const selectedContent = useSelectedContent();
+  const selectedGrid = useSelectedGrid();
   const ref = useRef<HTMLDivElement | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
 
@@ -116,17 +120,23 @@ export const Popover: React.FC = () => {
 
   if (popover === null) return null;
 
+  const baseTitle = TITLES[popover];
+  const title =
+    totalContents > 1 && (popover === 'content' || popover === 'drive')
+      ? `${baseTitle} — ${selectedContent.name} on ${selectedGrid.name}`
+      : baseTitle;
+
   return (
     <div
       ref={ref}
       className="cf-popover cf-float rework-inspector"
       role="dialog"
-      aria-label={TITLES[popover]}
+      aria-label={title}
       style={place ? { left: place.left, bottom: place.bottom } : { visibility: 'hidden' }}
     >
       <div className="cf-popover-head">
         <span className="cf-popover-title">
-          <StepTitle text={TITLES[popover]} />
+          <StepTitle text={title} />
           {popover === 'drive' && <LinkedBadge verbose />}
         </span>
         <button type="button" className="cf-icon-btn" aria-label="Close" title="Close (Esc)" onClick={closePopover}>

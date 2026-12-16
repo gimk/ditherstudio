@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ChannelStore, ColorField } from '../channels/compute';
 import type { Color, Layer, Project, PropValue } from '../document/types';
+import { flattenGrids } from '../document/flatten';
 import { DEFAULT_GRID_COMMON, createDefaultProject } from '../document/defaults';
 import type { CellBuffer } from '../grid/types';
 import type { CellSamples } from '../sampling/sample';
@@ -88,8 +89,9 @@ function layerWith(props: Partial<Record<string, PropValue>>, shape: Layer['cont
   shape: 'square',
 }): Layer {
   const project = createDefaultProject();
+  const base = flattenGrids(project)[0];
   return {
-    ...project.layers[0],
+    ...base,
     grid: { preset: 'square', columns: 2, ...DEFAULT_GRID_COMMON },
     content: shape,
     props: props as Layer['props'],
@@ -98,7 +100,31 @@ function layerWith(props: Partial<Record<string, PropValue>>, shape: Layer['cont
 
 function projectWith(layer: Layer, background: Project['canvas']['background'] = WHITE): Project {
   const base = createDefaultProject();
-  return { ...base, layers: [layer as Project['layers'][number]], canvas: { ...base.canvas, background } };
+  const [grid] = base.grids;
+  return {
+    ...base,
+    grids: [
+      {
+        ...grid,
+        grid: layer.grid,
+        sampling: layer.sampling,
+        contents: [
+          {
+            id: layer.id,
+            name: layer.name,
+            visible: layer.visible,
+            opacity: layer.opacity,
+            blend: layer.blend,
+            content: layer.content,
+            props: layer.props,
+            order: layer.order,
+            innerBlend: layer.innerBlend,
+          },
+        ],
+      },
+    ],
+    canvas: { ...base.canvas, background },
+  };
 }
 
 const constant = (value: number | Color | boolean): PropValue => ({ kind: 'const', value });

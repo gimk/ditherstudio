@@ -7,14 +7,17 @@
 
 import type {
   CanvasSpec,
+  ContentLayer,
   FramingSpec,
   GridCommon,
-  Layer,
+  GridLayer,
   Project,
   PropValue,
   PropertyId,
   SourceSpec,
 } from './types';
+
+export const MAX_CONTENTS = 8;
 
 export const DEFAULT_GRID_COMMON: GridCommon = {
   rotation: 0,
@@ -60,15 +63,16 @@ export function defaultProps(): Partial<Record<PropertyId, PropValue>> {
   return { color: { kind: 'link', expr: { op: 'channel', id: 'color' } } };
 }
 
-export function createDefaultLayer(id: string = newId()): Layer {
+export function createDefaultContent(
+  id: string = newId(),
+  name: string = 'Content 1',
+): ContentLayer {
   return {
     id,
-    name: 'Layer 1',
+    name,
     visible: true,
     opacity: 1,
     blend: 'normal',
-    grid: { preset: 'square', columns: DEFAULT_COLUMNS, ...DEFAULT_GRID_COMMON },
-    sampling: { mode: 'area' },
     content: { type: 'shape', shape: 'square' },
     props: defaultProps(),
     order: { by: 'grid' },
@@ -76,14 +80,28 @@ export function createDefaultLayer(id: string = newId()): Layer {
   };
 }
 
+export function createDefaultGrid(
+  id: string = newId(),
+  name: string = 'Grid 1',
+): GridLayer {
+  return {
+    id,
+    name,
+    visible: true,
+    grid: { preset: 'square', columns: DEFAULT_COLUMNS, ...DEFAULT_GRID_COMMON },
+    sampling: { mode: 'area' },
+    contents: [createDefaultContent()],
+  };
+}
+
 export function createDefaultProject(): Project {
   return {
-    version: 1,
+    version: 2,
     source: { ...DEFAULT_SOURCE, framing: { ...DEFAULT_FRAMING } },
     adjust: {},
     canvas: { ...DEFAULT_CANVAS, background: { r: 0, g: 0, b: 0, a: 1 } },
     knobs: [],
     channels: [],
-    layers: [createDefaultLayer()],
+    grids: [createDefaultGrid()],
   };
 }

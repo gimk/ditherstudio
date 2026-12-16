@@ -26,7 +26,7 @@
  */
 
 import type { BlendMode, DerivedChannel, Expr, Layer, Project } from '../core/document/types';
-import { resolveLayerGrid } from '../core/document/layers';
+import { flattenGrids } from '../core/document/flatten';
 import {
   applyAdjust,
   computeLightnessHistogram,
@@ -426,7 +426,7 @@ export class Engine {
 
   /** Instance records of the first layer's last run, for callers that want them again. */
   get buffer(): InstanceBuffer {
-    const firstId = this.project?.layers[0]?.id;
+    const firstId = this.project?.grids[0]?.contents[0]?.id;
     return (firstId ? this.layerCaches.get(firstId)?.instances : undefined) ?? createInstanceBuffer(0);
   }
 
@@ -498,15 +498,16 @@ export class Engine {
 
     const canvasW = Math.max(1, project.canvas.width);
     const canvasH = Math.max(1, project.canvas.height);
-    if (project.layers.length === 0) return null;
+    const flatLayers = flattenGrids(project);
+    if (flatLayers.length === 0) return null;
 
-    // Prune caches for layers removed from the document.
-    const activeIds = new Set(project.layers.map((l) => l.id));
+    // Prune caches for contents removed from the document.
+    const activeIds = new Set(flatLayers.map((l) => l.id));
     for (const id of this.layerCaches.keys()) {
       if (!activeIds.has(id)) this.layerCaches.delete(id);
     }
 
-    const visibleLayers = project.layers.filter((l) => l.visible);
+    const visibleLayers = flatLayers.filter((l) => l.visible);
 
     /* ------------------------------------------------------------- image ---- */
 
@@ -535,13 +536,12 @@ export class Engine {
 
     /* -------------------------------------------------------------- grid ---- */
 
-    // Shared grids (e.g. `gridFrom`) are computed once per frame.
+    // Contents of one grid share the same grid cells, computed once per frame.
     const sharedGrids = new Map<string, CellBuffer>();
     let maxCellCount = 1;
     for (const layer of visibleLayers) {
       const cache = this.getLayerCache(layer.id);
-      const effectiveGrid = resolveLayerGrid(project.layers, layer);
-      const gridKey = key({ grid: effectiveGrid, canvasW, canvasH });
+      const gridKey = key({ grid: layer.grid, canvasW, canvasH });
       if (gridKey === cache.gridKey) {
         sharedGrids.set(gridKey, cache.cells);
       } else if (sharedGrids.has(gridKey)) {
@@ -549,7 +549,7 @@ export class Engine {
         cache.gridKey = gridKey;
       } else {
         const started = now();
-        cache.cells = buildGrid(effectiveGrid, canvasW, canvasH);
+        cache.cells = buildGrid(layer.grid, canvasW, canvasH);
         timings.grid += now() - started;
         cache.gridKey = gridKey;
         sharedGrids.set(gridKey, cache.cells);
@@ -601,11 +601,11 @@ export class Engine {
     /* ------------------------------------------------- sample / channels / bind ---- */
 
     const layerFrames: LayerFrame[] = [];
+    const sharedSamples = new Map<string, CellSamples>();
     let totalCells = 0;
 
     for (const layer of visibleLayers) {
       const cache = this.getLayerCache(layer.id);
-      const effectiveGrid = resolveLayerGrid(project.layers, layer);
 
       const sampleKey = key({
         grid: cache.gridKey,
@@ -614,12 +614,18 @@ export class Engine {
         image: workingKey,
         adjust: this.adjustKey,
       });
-      if (sampleKey !== cache.sampleKey || !cache.samples) {
+      if (sampleKey === cache.sampleKey && cache.samples) {
+        sharedSamples.set(sampleKey, cache.samples);
+      } else if (sharedSamples.has(sampleKey)) {
+        cache.samples = sharedSamples.get(sampleKey)!;
+        cache.sampleKey = sampleKey;
+      } else {
         const started = now();
         const toWorking = workingTransform(adjusted, project, image.width, image.height);
         cache.samples = sampleCells(adjusted, cache.cells, toWorking, layer.sampling, cache.samples ?? undefined);
         timings.sample += now() - started;
         cache.sampleKey = sampleKey;
+        sharedSamples.set(sampleKey, cache.samples);
       }
 
       if (isStale()) return null;
@@ -630,7 +636,7 @@ export class Engine {
 
       const channelsKey = key({
         sample: cache.sampleKey,
-        seed: effectiveGrid.seed,
+        seed: layer.grid.seed,
         canvasW,
         canvasH,
       });
@@ -638,7 +644,7 @@ export class Engine {
         cache.channels = new ChannelStore(cache.cells, samples, {
           canvasW,
           canvasH,
-          seed: effectiveGrid.seed,
+          seed: layer.grid.seed,
         });
         cache.channelsKey = channelsKey;
       }
@@ -722,7 +728,7 @@ export class Engine {
     const project = this.project;
     if (!project) return refuse(NO_IMAGE);
 
-    const layer = project.layers[request.layerIndex];
+    const layer = flattenGrids(project)[request.layerIndex];
     if (!layer) {
       return refuse(`Layer ${request.layerIndex + 1} is not drawn yet.`);
     }

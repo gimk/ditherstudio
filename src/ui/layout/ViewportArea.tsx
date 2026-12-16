@@ -114,7 +114,7 @@ export const ViewportArea: React.FC = () => {
   const crop = useDocumentSlice((project) => project.source.crop);
   const canvasWidth = useDocumentSlice((project) => project.canvas.width);
   const canvasHeight = useDocumentSlice((project) => project.canvas.height);
-  const docLayers = useDocumentSlice((project) => project.layers);
+  const docGrids = useDocumentSlice((project) => project.grids);
 
   const glyphAtlases = useMemo<ReadonlyMap<string, GlyphAtlas | null>>(() => {
     const map = new Map<string, GlyphAtlas | null>();
@@ -130,7 +130,9 @@ export const ViewportArea: React.FC = () => {
 
   // The exporters (PNG, SVG) read the newest frame and what it is drawn with.
   useEffect(() => {
-    const byId = new Map(docLayers.map((l) => [l.id, l]));
+    const byId = new Map(
+      docGrids.flatMap((grid) => grid.contents.map((c) => [c.id, c] as const)),
+    );
     const exportLayers: ExportLayerSource[] = engine.layers.map((layer) => {
       const docLayer = byId.get(layer.id);
       const content = docLayer?.content;
@@ -161,7 +163,7 @@ export const ViewportArea: React.FC = () => {
       imageSets,
       exportLayers,
     });
-  }, [engine.background, engine.backgroundCount, engine.layers, canvasWidth, canvasHeight, glyphAtlases, imageSets, glyphs, images, docLayers]);
+  }, [engine.background, engine.backgroundCount, engine.layers, canvasWidth, canvasHeight, glyphAtlases, imageSets, glyphs, images, docGrids]);
 
   const source = useUiState((state) => state.source);
   const cropEditing = useUiState((state) => state.cropEditing);

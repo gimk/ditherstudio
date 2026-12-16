@@ -5,7 +5,12 @@ import { createDefaultProject } from '../../core/document/defaults';
 import type { Project } from '../../core/document/types';
 
 function withOpacity(project: Project, opacity: number): Project {
-  return { ...project, layers: [{ ...project.layers[0], opacity }] };
+  const [grid, ...restGrids] = project.grids;
+  const [content, ...restContents] = grid.contents;
+  return {
+    ...project,
+    grids: [{ ...grid, contents: [{ ...content, opacity }, ...restContents] }, ...restGrids],
+  };
 }
 
 describe('createDocumentStore', () => {
@@ -14,8 +19,8 @@ describe('createDocumentStore', () => {
     expect(createDocumentStore(initial).getState()).toBe(initial);
 
     const fallback = createDocumentStore();
-    expect(fallback.getState().version).toBe(1);
-    expect(fallback.getState().layers).toHaveLength(1);
+    expect(fallback.getState().version).toBe(2);
+    expect(fallback.getState().grids).toHaveLength(1);
   });
 
   it('updates the document and notifies listeners', () => {
@@ -26,7 +31,7 @@ describe('createDocumentStore', () => {
 
     store.update((p) => withOpacity(p, 0.25));
 
-    expect(store.getState().layers[0].opacity).toBe(0.25);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(0.25);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(store.canUndo()).toBe(true);
   });
@@ -50,11 +55,11 @@ describe('createDocumentStore', () => {
 
     store.update((p) => withOpacity(p, 0.5));
     store.undo();
-    expect(store.getState().layers[0].opacity).toBe(1);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(1);
     expect(store.canRedo()).toBe(true);
 
     store.redo();
-    expect(store.getState().layers[0].opacity).toBe(0.5);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(0.5);
 
     // Nothing left to redo: no change, no notification.
     listener.mockClear();
@@ -69,10 +74,10 @@ describe('createDocumentStore', () => {
     for (let i = 1; i <= 10; i += 1) {
       store.update((p) => withOpacity(p, i / 20), { coalesceKey: 'opacity' });
     }
-    expect(store.getState().layers[0].opacity).toBeCloseTo(0.5);
+    expect(store.getState().grids[0].contents[0].opacity).toBeCloseTo(0.5);
 
     store.undo();
-    expect(store.getState().layers[0].opacity).toBe(1);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(1);
     expect(store.canUndo()).toBe(false);
   });
 
@@ -85,9 +90,9 @@ describe('createDocumentStore', () => {
     store.update((p) => withOpacity(p, 0.6), { coalesceKey: 'opacity' });
 
     store.undo();
-    expect(store.getState().layers[0].opacity).toBe(0.3);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(0.3);
     store.undo();
-    expect(store.getState().layers[0].opacity).toBe(1);
+    expect(store.getState().grids[0].contents[0].opacity).toBe(1);
   });
 
   it('replaces the document and clears the history', () => {

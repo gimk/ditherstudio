@@ -1,23 +1,13 @@
 /**
- * A one-line description of what a layer shows, for the second line of its row
- * in the layers panel: "Circle · Square 80 · size ← cyan".
+ * Pure one-line descriptions for the grid stack in the Grid step:
  *
- * Pure: it reads the layer and the project and returns a string, so it is easy to
- * test and cheap to render. The parts, in order:
- *
- * 1. the content word — the shape label in sentence case, "Glyphs", "Images", or
- *    "Shapes" for a shape set;
- * 2. the grid — "grid of <name>" when the layer shares another layer's grid and
- *    that layer still exists, else the preset label plus its column count when the
- *    preset has one ("Square 80", "Hex 60", "Radial", "Scatter");
- * 3. "size ← <channel>" when the Size property is a link whose formula is a plain
- *    channel. Any other link says nothing: the field is a control, not a note.
- *
- * A `gridFrom` that points at a deleted layer falls back to the layer's own grid,
- * which is what the engine renders.
+ * - `gridSummary(grid)`: preset + column count (when present) + content count,
+ *   e.g. "Square 80 · 2 contents", "Radial · 1 content".
+ * - `contentSummary(content)`: content word + optional "size ← <channel>",
+ *   e.g. "Circle · size ← cyan", "Square".
  */
 
-import type { GridSpec, Layer, Project, ShapeKind } from '../../core/document/types';
+import type { ContentLayer, GridLayer, GridSpec, ShapeKind } from '../../core/document/types';
 
 /** Shape kinds in sentence case, the way a person says them. */
 const SHAPE_LABELS: Record<ShapeKind, string> = {
@@ -47,37 +37,38 @@ const GRID_LABELS: Record<GridSpec['preset'], string> = {
 };
 
 /** "Circle", "Glyphs", "Images", "Shapes". */
-function contentWord(layer: Layer): string {
-  const content = layer.content;
+export function contentWord(content: ContentLayer['content']): string {
   if (content.type === 'shape') return SHAPE_LABELS[content.shape];
   if (content.type === 'shapeSet') return 'Shapes';
   if (content.type === 'glyphs') return 'Glyphs';
   return 'Images';
 }
 
-/** "grid of Inks", "Square 80", "Hex 60", "Radial", "Scatter". */
-function gridWord(layer: Layer, project: Project): string {
-  if (layer.gridFrom) {
-    const target = project.layers.find((other) => other.id === layer.gridFrom);
-    if (target) return `grid of ${target.name}`;
-  }
-  const grid = layer.grid;
+/** "Square 80", "Hex 60", "Radial", "Scatter". */
+export function gridWord(grid: GridSpec): string {
   const label = GRID_LABELS[grid.preset];
   return 'columns' in grid ? `${label} ${grid.columns}` : label;
 }
 
 /** "size ← cyan" when Size is linked to a plain channel, else null. */
-function sizeWord(layer: Layer): string | null {
-  const size = layer.props.size;
+function sizeWord(content: ContentLayer): string | null {
+  const size = content.props.size;
   if (!size || size.kind !== 'link') return null;
   const expr = size.expr;
   if (expr.op !== 'channel') return null;
   return `size ← ${expr.id}`;
 }
 
-/** One line about what a layer shows. Never empty. */
-export function layerSummary(layer: Layer, project: Project): string {
-  return [contentWord(layer), gridWord(layer, project), sizeWord(layer)]
+/** One line about a grid row: "Square 80 · 2 contents". */
+export function gridSummary(grid: GridLayer): string {
+  const count = grid.contents.length;
+  const unit = count === 1 ? 'content' : 'contents';
+  return `${gridWord(grid.grid)} · ${count} ${unit}`;
+}
+
+/** One line about a content row (without the grid part): "Circle · size ← cyan". */
+export function contentSummary(content: ContentLayer): string {
+  return [contentWord(content.content), sizeWord(content)]
     .filter((part): part is string => part !== null)
     .join(' · ');
 }

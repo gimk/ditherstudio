@@ -1,97 +1,165 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultProject } from './defaults';
+import { createDefaultProject, DEFAULT_GRID_COMMON } from './defaults';
 import {
-  deleteLayer,
-  duplicateLayer,
-  MAX_LAYERS,
-  moveLayer,
-  renameLayer,
-  resolveLayerGrid,
-  setLayerBlend,
-  setLayerGridFrom,
-  setLayerOpacity,
-  toggleLayerVisibility,
+  addContent,
+  addGrid,
+  countContents,
+  deleteContent,
+  deleteGrid,
+  duplicateContent,
+  MAX_CONTENTS,
+  moveContent,
+  moveGrid,
+  renameContent,
+  renameGrid,
+  setContentBlend,
+  setContentOpacity,
+  toggleContentVisible,
+  toggleGridVisible,
 } from './layers';
 
-describe('layer operations', () => {
-  it('duplicates a layer above the source with a new id and copy name, up to MAX_LAYERS', () => {
+describe('grid stack operations', () => {
+  it('adds a grid copying the selected grid spec and content, up to MAX_CONTENTS', () => {
     let project = createDefaultProject();
-    const firstId = project.layers[0].id;
-    const dup = duplicateLayer(project, firstId);
-    expect(dup).not.toBeNull();
-    project = dup!.project;
-    expect(project.layers).toHaveLength(2);
-    expect(project.layers[1].id).toBe(dup!.addedId);
-    expect(project.layers[1].id).not.toBe(firstId);
-    expect(project.layers[1].name).toBe('Layer 1 copy');
+    project = {
+      ...project,
+      grids: [
+        {
+          ...project.grids[0],
+          grid: { preset: 'square', columns: 42, ...DEFAULT_GRID_COMMON },
+          sampling: { mode: 'center' },
+        },
+      ],
+    };
+    const firstContentId = project.grids[0].contents[0].id;
+    const added = addGrid(project, firstContentId);
+    expect(added).not.toBeNull();
+    project = added!.project;
 
-    while (project.layers.length < MAX_LAYERS) {
-      const next = duplicateLayer(project, project.layers[0].id);
+    expect(project.grids).toHaveLength(2);
+    expect(project.grids[1].name).toBe('Grid 2');
+    expect(project.grids[1].grid).toMatchObject({ columns: 42 });
+    expect(project.grids[1].sampling).toEqual({ mode: 'center' });
+    expect(project.grids[1].contents).toHaveLength(1);
+    expect(project.grids[1].contents[0].id).toBe(added!.addedId);
+    expect(project.grids[1].contents[0].id).not.toBe(firstContentId);
+
+    while (countContents(project) < MAX_CONTENTS) {
+      const next = addGrid(project, added!.addedId);
       expect(next).not.toBeNull();
       project = next!.project;
     }
-    expect(project.layers).toHaveLength(MAX_LAYERS);
-    expect(duplicateLayer(project, project.layers[0].id)).toBeNull();
+    expect(countContents(project)).toBe(MAX_CONTENTS);
+    expect(addGrid(project, added!.addedId)).toBeNull();
   });
 
-  it('deletes a layer, selects its neighbour, and clears gridFrom pointing to it', () => {
-    const base = createDefaultProject();
-    const l1 = base.layers[0].id;
-    const l2res = duplicateLayer(base, l1)!;
-    const l2 = l2res.addedId;
-    const l3res = duplicateLayer(l2res.project, l2)!;
-    const l3 = l3res.addedId;
-    let project = setLayerGridFrom(l3res.project, l3, l2);
-    expect(project.layers[2].gridFrom).toBe(l2);
+  it('adds and duplicates content in a grid up to MAX_CONTENTS', () => {
+    let project = createDefaultProject();
+    const gridId = project.grids[0].id;
+    const c1 = project.grids[0].contents[0].id;
 
-    const delMid = deleteLayer(project, l2)!;
-    expect(delMid.nextSelectedId).toBe(l3);
-    expect(delMid.project.layers).toHaveLength(2);
-    expect(delMid.project.layers[1].gridFrom).toBeUndefined();
+    const added = addContent(project, gridId, c1);
+    expect(added).not.toBeNull();
+    project = added!.project;
+    expect(project.grids[0].contents).toHaveLength(2);
+    expect(project.grids[0].contents[1].id).toBe(added!.addedId);
 
-    const delTop = deleteLayer(delMid.project, l3)!;
-    expect(delTop.nextSelectedId).toBe(l1);
-    expect(delTop.project.layers).toHaveLength(1);
+    const dup = duplicateContent(project, c1);
+    expect(dup).not.toBeNull();
+    project = dup!.project;
+    expect(project.grids[0].contents.map((c) => c.id)).toEqual([c1, dup!.addedId, added!.addedId]);
+    expect(project.grids[0].contents[1].name).toBe('Content 1 copy');
 
-    expect(deleteLayer(delTop.project, l1)).toBeNull();
+    while (countContents(project) < MAX_CONTENTS) {
+      const next = duplicateContent(project, c1);
+      expect(next).not.toBeNull();
+      project = next!.project;
+    }
+    expect(duplicateContent(project, c1)).toBeNull();
+    expect(addContent(project, gridId, c1)).toBeNull();
   });
 
-  it('moves, renames, toggles visibility, and sets opacity, blend, and gridFrom', () => {
+  it('deletes content, removes empty grid, and refuses to delete the last content', () => {
     const base = createDefaultProject();
-    const l1 = base.layers[0].id;
-    const { project: two, addedId: l2 } = duplicateLayer(base, l1)!;
+    const c1 = base.grids[0].contents[0].id;
+    const g2Res = addGrid(base, c1)!;
+    const c2 = g2Res.addedId;
+    const c3Res = duplicateContent(g2Res.project, c2)!;
+    const c3 = c3Res.addedId;
 
-    const moved = moveLayer(two, l1, 'up');
-    expect(moved.layers.map((l) => l.id)).toEqual([l2, l1]);
-    expect(moveLayer(moved, l1, 'up').layers.map((l) => l.id)).toEqual([l2, l1]);
+    const delC2 = deleteContent(c3Res.project, c2)!;
+    expect(delC2.nextSelectedId).toBe(c3);
+    expect(delC2.project.grids).toHaveLength(2);
+    expect(delC2.project.grids[1].contents.map((c) => c.id)).toEqual([c3]);
 
-    const movedDown = moveLayer(moved, l1, 'down');
-    expect(movedDown.layers.map((l) => l.id)).toEqual([l1, l2]);
+    // Deleting the last content of Grid 2 deletes Grid 2.
+    const delC3 = deleteContent(delC2.project, c3)!;
+    expect(delC3.project.grids).toHaveLength(1);
+    expect(delC3.nextSelectedId).toBe(c1);
 
-    const renamed = renameLayer(two, l2, '  Top  ');
-    expect(renamed.layers[1].name).toBe('Top');
-    expect(renameLayer(renamed, l2, '   ').layers[1].name).toBe('Top');
+    // Refused for the very last content of the project.
+    expect(deleteContent(delC3.project, c1)).toBeNull();
+  });
 
-    const hidden = toggleLayerVisibility(two, l1);
-    expect(hidden.layers[0].visible).toBe(false);
+  it('deletes a grid and refuses to delete the last grid', () => {
+    const base = createDefaultProject();
+    const g1 = base.grids[0].id;
+    const c1 = base.grids[0].contents[0].id;
+    expect(deleteGrid(base, g1)).toBeNull();
 
-    const faded = setLayerOpacity(two, l1, 0.4);
-    expect(faded.layers[0].opacity).toBe(0.4);
-    expect(setLayerOpacity(two, l1, 2).layers[0].opacity).toBe(1);
+    const g2Res = addGrid(base, c1)!;
+    const g2 = g2Res.project.grids[1].id;
+    const del = deleteGrid(g2Res.project, g2)!;
+    expect(del.project.grids).toHaveLength(1);
+    expect(del.nextSelectedId).toBe(c1);
+  });
 
-    const blended = setLayerBlend(two, l2, 'multiply');
-    expect(blended.layers[1].blend).toBe('multiply');
+  it('moves grids and moves content within or across grids', () => {
+    const base = createDefaultProject();
+    const c1 = base.grids[0].contents[0].id;
+    const g1 = base.grids[0].id;
+    const g2Res = addGrid(base, c1)!;
+    const c2 = g2Res.addedId;
+    const g2 = g2Res.project.grids[1].id;
+    const c3Res = duplicateContent(g2Res.project, c2)!;
+    const c3 = c3Res.addedId;
 
-    const withCols = {
-      ...two,
-      layers: [
-        { ...two.layers[0], grid: { ...two.layers[0].grid, columns: 42 } },
-        { ...two.layers[1], grid: { ...two.layers[1].grid, columns: 99 } },
-      ],
-    };
-    const shared = setLayerGridFrom(withCols, l2, l1);
-    expect(shared.layers[1].gridFrom).toBe(l1);
-    expect(resolveLayerGrid(shared.layers, shared.layers[1])).toEqual(shared.layers[0].grid);
+    const reorderedGrids = moveGrid(c3Res.project, g1, 1);
+    expect(reorderedGrids.grids.map((g) => g.id)).toEqual([g2, g1]);
+
+    // Reorder within g2
+    const within = moveContent(c3Res.project, c2, g2, 1);
+    expect(within.grids[1].contents.map((c) => c.id)).toEqual([c3, c2]);
+
+    // Move c2 from g2 into g1
+    const across = moveContent(within, c2, g1, 0);
+    expect(across.grids[0].contents.map((c) => c.id)).toEqual([c2, c1]);
+    expect(across.grids[1].contents.map((c) => c.id)).toEqual([c3]);
+
+    // Moving the last content out of g2 removes g2
+    const emptied = moveContent(across, c3, g1, 2);
+    expect(emptied.grids).toHaveLength(1);
+    expect(emptied.grids[0].contents.map((c) => c.id)).toEqual([c2, c1, c3]);
+  });
+
+  it('renames, toggles visibility, and sets opacity and blend', () => {
+    const base = createDefaultProject();
+    const g1 = base.grids[0].id;
+    const c1 = base.grids[0].contents[0].id;
+
+    expect(renameGrid(base, g1, '  Halftone  ').grids[0].name).toBe('Halftone');
+    expect(renameGrid(base, g1, '   ').grids[0].name).toBe('Grid 1');
+
+    expect(renameContent(base, c1, '  Dots  ').grids[0].contents[0].name).toBe('Dots');
+    expect(renameContent(base, c1, '   ').grids[0].contents[0].name).toBe('Content 1');
+
+    expect(toggleGridVisible(base, g1).grids[0].visible).toBe(false);
+    expect(toggleContentVisible(base, c1).grids[0].contents[0].visible).toBe(false);
+
+    expect(setContentOpacity(base, c1, 0.4).grids[0].contents[0].opacity).toBe(0.4);
+    expect(setContentOpacity(base, c1, 2).grids[0].contents[0].opacity).toBe(1);
+
+    expect(setContentBlend(base, c1, 'multiply').grids[0].contents[0].blend).toBe('multiply');
   });
 });
