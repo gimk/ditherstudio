@@ -104,6 +104,8 @@
 }
 
 .ws-select {
+  /* Size to the chosen option, not the longest one (where supported). */
+  field-sizing: content;
   height: var(--size-control-sm);
   border-color: transparent;
   background-color: transparent;
@@ -609,4 +611,15 @@
   height: var(--space-1);
   border: var(--size-hairline) solid var(--color-line);
   background: linear-gradient(to right, var(--color-canvas), var(--color-text));
+}
+
+/* In a pane, the original keeps the same margin as the output's fitted view. */
+.ws-pane .ws-stage-canvas {
+  padding: var(--space-4);
+}
+
+/* The Source popover lists the file under its preview, so the preview's own
+   readout would only repeat it. */
+.cf-source-box-quick .ws-stage-readout {
+  display: none;
 }

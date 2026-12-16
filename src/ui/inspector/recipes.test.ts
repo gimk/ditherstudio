@@ -24,7 +24,7 @@ describe('recipes', () => {
       'radial',
       'triangles',
     ]);
-    expect(findRecipe('halftone')?.label).toBe('HALFTONE');
+    expect(findRecipe('halftone')?.label).toBe('Halftone');
     expect(findRecipe('ascii')?.label).toBe('ASCII');
     expect(findRecipe('nope' as never)).toBeUndefined();
   });

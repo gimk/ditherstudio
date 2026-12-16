@@ -98,7 +98,7 @@ function ditheredChoice(content: GlyphContent): Expr {
 export const RECIPES: readonly Recipe[] = [
   {
     id: 'pixelate',
-    label: 'PIXELATE',
+    label: 'Pixelate',
     description: 'Square cells, filled square, cell colour',
     apply: (project) => ({
       ...project,
@@ -124,7 +124,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'halftone',
-    label: 'HALFTONE',
+    label: 'Halftone',
     description: 'Rotated grid, dots sized by darkness, black on white',
     apply: (project) => ({
       ...project,
@@ -150,7 +150,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'coloredDots',
-    label: 'COLORED DOTS',
+    label: 'Colored dots',
     description: 'Hex grid of coloured dots, sized by brightness',
     apply: (project) => ({
       ...project,
@@ -218,7 +218,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'asciiDithered',
-    label: 'ASCII DITHERED',
+    label: 'ASCII dithered',
     description: 'The same, with the tone dithered into one level per glyph',
     apply: (project) => {
       const content = glyphContent('standard');
@@ -254,7 +254,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'blocks',
-    label: 'BLOCKS',
+    label: 'Blocks',
     description: 'Monospace cells of shading blocks, by brightness, in the cell colour',
     apply: (project) => {
       const content = glyphContent('blocks');
@@ -284,7 +284,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'mosaic',
-    label: 'MOSAIC',
+    label: 'Mosaic',
     description: 'Square cells, each the photo of your set nearest in colour',
     apply: (project) => {
       // Keep the set the layer already uses, so a look can be tried on the same photos.
@@ -317,7 +317,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'engraving',
-    label: 'ENGRAVING',
+    label: 'Engraving',
     description: 'Brick grid of lines, thicker where the image is dark, ink on paper',
     apply: (project) =>
       firstLayer(project, PAPER, (layer) =>
@@ -339,7 +339,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'pointillism',
-    label: 'POINTILLISM',
+    label: 'Pointillism',
     description: 'Scattered overlapping dabs in the cell colour, turned at random',
     apply: (project) =>
       firstLayer(project, PAPER, (layer) =>
@@ -362,7 +362,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'inkDots',
-    label: 'INK DOTS',
+    label: 'Ink dots',
     description: 'Large coloured dots that darken where they overlap, like wet ink',
     apply: (project) =>
       firstLayer(project, WHITE, (layer) =>
@@ -384,7 +384,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'radial',
-    label: 'RADIAL',
+    label: 'Radial',
     description: 'Rings of cells around the centre, more cells in the outer rings',
     apply: (project) =>
       firstLayer(project, BLACK, (layer) =>
@@ -413,7 +413,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     id: 'triangles',
-    label: 'TRIANGLES',
+    label: 'Triangles',
     description: 'A low-poly look: alternating triangles in the cell colour',
     apply: (project) =>
       firstLayer(project, BLACK, (layer) =>
