@@ -60,13 +60,14 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
-      {/* The one key to the colour code: green marks a value that follows the image. */}
+      {/* How to link: the link button ties a value to what each cell holds. */}
+      {/* The key is a small copy of the real link button, so it is easy to find in the rows. */}
       <p className="drive-legend">
-        <span className="drive-legend-bar" aria-hidden />
-        <Link2 size={13} className="drive-legend-icon" aria-hidden />
-        <span>
-          <strong>Green</strong>: follows the image, one value per cell.
+        Click
+        <span className="drive-legend-key" role="img" aria-label="the link button">
+          <Link2 size={12} />
         </span>
+        to link a value to its cell content.
       </p>
 
       <div className="step-main">
