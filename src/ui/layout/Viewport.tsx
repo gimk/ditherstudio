@@ -4,7 +4,18 @@ import type { BlendMode } from '../../core/document/types';
 import type { InstanceBuffer } from '../../core/instances/types';
 import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
 import { Renderer, type Color, type ImageSetTextures } from '../../render/renderer';
-import { fitView, panBy, zoomAt, zoomPercent, type View } from '../../render/viewport';
+import { fitView, panBy, worldToScreen, zoomAt, zoomPercent, type View } from '../../render/viewport';
+
+/**
+ * Where the content (the output) sits on screen, in CSS pixels from the top-left
+ * of the canvas. The before/after compare lines its overlay up with this.
+ */
+export interface ContentRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 /**
  * The surround: `--bg-primary` from `terminal.css`, so the area around the
@@ -53,6 +64,8 @@ export interface ViewportProps {
   banner?: string | null;
   /** Bottom-left readout: cells and per-stage timings. */
   status?: string | null;
+  /** Called when the content moves or resizes on screen (pan, zoom, fit, resize). */
+  onContentRect?: (rect: ContentRect) => void;
   /**
    * True while the instances on screen are a preview (a link's heat map) rather
    * than the frame. The chip says so, because a grey ramp is easy to mistake for
@@ -79,8 +92,13 @@ export const Viewport: React.FC<ViewportProps> = ({
   banner = null,
   status = null,
   preview = false,
+  onContentRect,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onContentRectRef = useRef(onContentRect);
+  useEffect(() => {
+    onContentRectRef.current = onContentRect;
+  }, [onContentRect]);
   const rendererRef = useRef<Renderer | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
   const contentRef = useRef({ width: contentWidth, height: contentHeight });
@@ -113,10 +131,28 @@ export const Viewport: React.FC<ViewportProps> = ({
       setZoomText(`${percent}%`);
     };
 
+    // The content's corners on screen, for the compare overlay. Same maths as the
+    // renderer's view, so the overlay sits exactly over the drawn output.
+    const reportContentRect = () => {
+      const size = sizeRef.current;
+      const content = contentRef.current;
+      if (size.width <= 0 || size.height <= 0) return;
+      const view = viewRef.current;
+      const topLeft = worldToScreen(view, 0, 0, size.width, size.height);
+      const bottomRight = worldToScreen(view, content.width, content.height, size.width, size.height);
+      onContentRectRef.current?.({
+        left: topLeft.x,
+        top: topLeft.y,
+        width: bottomRight.x - topLeft.x,
+        height: bottomRight.y - topLeft.y,
+      });
+    };
+
     const applyView = (next: View) => {
       viewRef.current = next;
       renderer.setView(next);
       updateZoomText();
+      reportContentRect();
     };
 
     const fit = () => {
@@ -144,6 +180,7 @@ export const Viewport: React.FC<ViewportProps> = ({
         fit();
       }
       updateZoomText();
+      reportContentRect();
     };
 
     const observer = new ResizeObserver(measure);

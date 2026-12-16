@@ -1,0 +1,83 @@
+/** Step page "Drive" (Phase 5b): link what the image shows to what each cell draws. */
+
+import React, { useEffect } from 'react';
+
+import type { PropertyId } from '../../../core/document/types';
+import { ChannelsControls } from '../ChannelsSection';
+import { KnobsControls } from '../KnobsSection';
+import { PropertyRows } from '../PropertiesSection';
+import { useLayer } from '../layerEdit';
+import { useOpenEditor } from '../links/chainContext';
+import { openSheet } from '../../layout/canvasFirst/uiState';
+import { More } from './More';
+import './pages.css';
+
+export interface DriveStepProps {
+  /** Popover mode: only the main rows. Sheet mode (default): the full page. */
+  compact?: boolean;
+}
+
+/** The rows a page shows first: size and colour, the choice, then the shape's own parameters. */
+const MAIN_PROPS: readonly PropertyId[] = [
+  'size',
+  'color',
+  'tintAmount',
+  'choice',
+  'rotation',
+  'opacity',
+  'roundness',
+  'thickness',
+  'points',
+  'innerRadius',
+  'sides',
+];
+
+const OUTLINE_PROPS: readonly PropertyId[] = ['strokeWidth', 'strokeColor'];
+
+export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
+  const layer = useLayer();
+  const { openKey } = useOpenEditor();
+
+  // A link editor is too large for a popover: opening one moves to the sheet,
+  // which keeps the same open key and so shows the editor open.
+  useEffect(() => {
+    if (compact && openKey !== null) openSheet('drive');
+  }, [compact, openKey]);
+
+  if (compact) {
+    return (
+      <div className="step-page">
+        <div className="step-main">
+          <PropertyRows props={MAIN_PROPS} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="step-page">
+      <p className="step-intro">
+        Link what the image shows to what each cell draws. Click a link to edit its steps; hover a
+        step to preview it.
+      </p>
+
+      <div className="step-main">
+        <PropertyRows props={MAIN_PROPS} />
+      </div>
+
+      {layer.content.type === 'shape' && (
+        <More label="Outline" summary="stroke width and colour" persistKey="drive-outline">
+          <PropertyRows props={OUTLINE_PROPS} />
+        </More>
+      )}
+
+      <More label="Knobs" summary="sliders shared by your formulas" persistKey="drive-knobs">
+        <KnobsControls />
+      </More>
+
+      <More label="Custom channels" summary="named formulas" persistKey="drive-channels">
+        <ChannelsControls />
+      </More>
+    </div>
+  );
+};

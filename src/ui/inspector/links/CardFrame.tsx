@@ -5,10 +5,10 @@
  * number field never deletes the step.
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { Eye, EyeOff, GripVertical, X } from 'lucide-react';
 
-import { useChainEditor } from './chainContext';
+import { setHoverAnchor, useChainEditor } from './chainContext';
 import { MiniHistogram } from './MiniHistogram';
 
 export interface CardFrameProps {
@@ -57,18 +57,32 @@ export const CardFrame: React.FC<CardFrameProps> = ({
 }) => {
   const editor = useChainEditor();
   const error = editor.error(cardKey);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // Hover (or focus) on: the heat map follows the key, and the pop-up anchors to
+  // this card's root. Both go out together, so they can never disagree.
+  const hoverOn = (): void => {
+    const element = rootRef.current;
+    editor.setHover(cardKey, element);
+    setHoverAnchor(element ? { key: cardKey, element } : null);
+  };
+  const hoverOff = (): void => {
+    editor.setHover(null, null);
+    setHoverAnchor(null);
+  };
 
   return (
     <div
+      ref={rootRef}
       className={`rl-card${disabled ? ' is-disabled' : ''}${error ? ' has-error' : ''}${dropClass ? ` ${dropClass}` : ''} ${className}`}
       tabIndex={0}
       data-card-key={cardKey}
       data-card-uid={uid}
-      onMouseEnter={() => editor.setHover(cardKey)}
-      onMouseLeave={() => editor.setHover(null)}
-      onFocus={() => editor.setHover(cardKey)}
+      onMouseEnter={hoverOn}
+      onMouseLeave={hoverOff}
+      onFocus={hoverOn}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) editor.setHover(null);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hoverOff();
       }}
       onKeyDown={(event) => {
         if (event.target === event.currentTarget) onKeyDown?.(event);

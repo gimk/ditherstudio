@@ -116,7 +116,8 @@ function drawBadge(order: DrawOrder, blend: BlendMode): string {
   return `${order.by} · ${blend}`;
 }
 
-export const DrawSection: React.FC = () => {
+/** The Draw controls, without a frame: order, its settings, and blend. */
+export const DrawControls: React.FC = () => {
   const layer: Layer = useLayer();
   const update = useUpdateLayer();
   const order = layer.order;
@@ -130,13 +131,7 @@ export const DrawSection: React.FC = () => {
   const channelId = valueExpr && valueExpr.op === 'channel' ? valueExpr.id : '';
 
   return (
-    <CollapsibleSection
-      title="Draw"
-      icon={<Layers size={13} />}
-      persistKey="rework-draw"
-      defaultOpen
-      badge={drawBadge(order, blend)}
-    >
+    <>
       <ChoiceRow<OrderBy>
         label="Order"
         value={order.by}
@@ -210,6 +205,22 @@ export const DrawSection: React.FC = () => {
           drawn instead.
         </Hint>
       )}
+    </>
+  );
+};
+
+/** The Draw section in its frame: order and blend, as the inspector shows them. */
+export const DrawSection: React.FC = () => {
+  const layer = useLayer();
+  return (
+    <CollapsibleSection
+      title="Draw"
+      icon={<Layers size={13} />}
+      persistKey="rework-draw"
+      defaultOpen
+      badge={drawBadge(layer.order, layer.innerBlend)}
+    >
+      <DrawControls />
     </CollapsibleSection>
   );
 };

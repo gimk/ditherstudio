@@ -1,17 +1,19 @@
 /**
- * Grid section: the preset and every parameter each preset edits (§4.3).
+ * Grid controls: the preset and every parameter each preset edits (§4.3).
  *
  * `GridSpec` is a union, so every edit here goes through the helpers at the top:
  * `withPreset` keeps the shared parameters and, when both presets have one, the
  * column count. The preset's own fields that the new preset does not have are
  * dropped, and the ones it needs take their defaults. A stale field is never
  * spread into a shape that does not have it.
+ *
+ * The controls have no frame: the Grid step page (steps/GridStep.tsx) gives them
+ * a title and places them. `GridMainControls` is always visible; `GridPlacementControls`
+ * sits inside the "More" area of that page.
  */
 
 import React from 'react';
-import { Grid3x3 } from 'lucide-react';
 
-import { CollapsibleSection } from '../widgets/CollapsibleSection';
 import type { GridCommon, GridPreset, GridSpec } from '../../core/document/types';
 import { DEFAULT_GRID_COMMON, DEFAULT_COLUMNS } from '../../core/document/defaults';
 import { ChoiceRow, LogSliderRow, RowShell, SeedRow, SliderRow, ToggleRow } from './controlKit';
@@ -105,18 +107,6 @@ export function withPreset(grid: GridSpec, preset: GridPreset): GridSpec {
   }
 }
 
-/** The collapsed header's text: the preset and its main size parameter. */
-function gridBadge(grid: GridSpec): string {
-  switch (grid.preset) {
-    case 'radial':
-      return `radial · ${grid.rings}×${grid.sectors}`;
-    case 'scatter':
-      return `scatter · ${Number(grid.density.toFixed(2))}`;
-    default:
-      return `${grid.preset} · ${gridColumns(grid)}`;
-  }
-}
-
 /** The aspect slider and its quick presets, shared by rect and brick. */
 const AspectRows: React.FC<{
   aspect: number;
@@ -153,30 +143,35 @@ const AspectRows: React.FC<{
   </>
 );
 
-export const GridSection: React.FC = () => {
+/** Shared edit helpers for the grid controls: one undo step per gesture when a key is given. */
+function useGridPatch(): {
+  grid: GridSpec;
+  patch: (fn: (current: GridSpec) => GridSpec, coalesceKey?: string) => void;
+  patchCommon: (part: Partial<GridCommon>, coalesceKey?: string) => void;
+} {
   const layer = useLayer();
   const update = useUpdateLayer();
-  const grid = layer.grid;
-
   const patch = (fn: (current: GridSpec) => GridSpec, coalesceKey?: string): void => {
     update((current) => ({ ...current, grid: fn(current.grid) }), coalesceKey ? { coalesceKey } : undefined);
   };
-
   const patchCommon = (part: Partial<GridCommon>, coalesceKey?: string): void => {
     patch((current) => ({ ...current, ...part } as GridSpec), coalesceKey);
   };
+  return { grid: layer.grid, patch, patchCommon };
+}
+
+/**
+ * Always-visible grid controls: preset, the preset's size, its shape, and rotation.
+ * Size is Columns, or Rings and Sectors for radial, or Density for scatter.
+ */
+export const GridMainControls: React.FC = () => {
+  const { grid, patch, patchCommon } = useGridPatch();
 
   // Radial and scatter size their cells from other parameters, not columns.
   const hasColumns = grid.preset !== 'radial' && grid.preset !== 'scatter';
 
   return (
-    <CollapsibleSection
-      title="Grid"
-      icon={<Grid3x3 size={13} />}
-      persistKey="rework-grid"
-      defaultOpen
-      badge={gridBadge(grid)}
-    >
+    <>
       {/* Eight presets do not fit a segmented row in the inspector width, so a select. */}
       <RowShell label="Preset">
         <select
@@ -195,6 +190,7 @@ export const GridSection: React.FC = () => {
         </select>
       </RowShell>
 
+      {/* Size */}
       {hasColumns && (
         <LogSliderRow
           label="Columns"
@@ -205,6 +201,42 @@ export const GridSection: React.FC = () => {
         />
       )}
 
+      {grid.preset === 'radial' && (
+        <>
+          <SliderRow
+            label="Rings"
+            value={grid.rings}
+            min={1}
+            max={200}
+            step={1}
+            resetTo={RADIAL_DEFAULTS.rings}
+            onChange={(rings) => patch((current) => ({ ...current, rings } as GridSpec), 'grid.rings')}
+          />
+          <SliderRow
+            label="Sectors"
+            value={grid.sectors}
+            min={1}
+            max={360}
+            step={1}
+            resetTo={RADIAL_DEFAULTS.sectors}
+            onChange={(sectors) => patch((current) => ({ ...current, sectors } as GridSpec), 'grid.sectors')}
+          />
+        </>
+      )}
+
+      {grid.preset === 'scatter' && (
+        <SliderRow
+          label="Density"
+          value={grid.density}
+          min={0}
+          max={1}
+          step={0.01}
+          resetTo={SCATTER_DEFAULT_DENSITY}
+          onChange={(density) => patch((current) => ({ ...current, density } as GridSpec), 'grid.density')}
+        />
+      )}
+
+      {/* Shape */}
       {(grid.preset === 'rect' || grid.preset === 'brick') && (
         <AspectRows
           aspect={grid.aspect}
@@ -242,24 +274,6 @@ export const GridSection: React.FC = () => {
 
       {grid.preset === 'radial' && (
         <>
-          <SliderRow
-            label="Rings"
-            value={grid.rings}
-            min={1}
-            max={200}
-            step={1}
-            resetTo={RADIAL_DEFAULTS.rings}
-            onChange={(rings) => patch((current) => ({ ...current, rings } as GridSpec), 'grid.rings')}
-          />
-          <SliderRow
-            label="Sectors"
-            value={grid.sectors}
-            min={1}
-            max={360}
-            step={1}
-            resetTo={RADIAL_DEFAULTS.sectors}
-            onChange={(sectors) => patch((current) => ({ ...current, sectors } as GridSpec), 'grid.sectors')}
-          />
           <ToggleRow
             label="Grow sectors"
             checked={grid.growSectors}
@@ -303,18 +317,6 @@ export const GridSection: React.FC = () => {
         </>
       )}
 
-      {grid.preset === 'scatter' && (
-        <SliderRow
-          label="Density"
-          value={grid.density}
-          min={0}
-          max={1}
-          step={0.01}
-          resetTo={SCATTER_DEFAULT_DENSITY}
-          onChange={(density) => patch((current) => ({ ...current, density } as GridSpec), 'grid.density')}
-        />
-      )}
-
       <SliderRow
         label="Rotation"
         value={grid.rotation}
@@ -326,6 +328,16 @@ export const GridSection: React.FC = () => {
         resetTo={0}
         onChange={(rotation) => patchCommon({ rotation }, 'grid.rotation')}
       />
+    </>
+  );
+};
+
+/** Optional grid placement: offset, jitter, seed and what happens outside the image. */
+export const GridPlacementControls: React.FC = () => {
+  const { grid, patchCommon } = useGridPatch();
+
+  return (
+    <>
       <SliderRow
         label="Offset X"
         value={grid.offset.x}
@@ -363,6 +375,6 @@ export const GridSection: React.FC = () => {
         ]}
         onChange={(outside) => patchCommon({ outside })}
       />
-    </CollapsibleSection>
+    </>
   );
 };

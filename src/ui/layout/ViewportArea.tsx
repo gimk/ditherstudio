@@ -19,18 +19,22 @@ import { useAppStore, useUiState } from '../store/appStore';
 import { croppedAspect, loadSourceFile, canvasForAspect } from '../store/source';
 import { useDocumentSlice, useUpdateProject } from '../inspector/layerEdit';
 import { CropEditor } from './CropEditor';
-import { useEngineOverlay } from './engineContext';
-import { Viewport } from './Viewport';
+import { Viewport, type ContentRect } from './Viewport';
+import { CompareOverlay } from './canvasFirst/CompareOverlay';
+import { SURROUND_COLORS, useShell } from './canvasFirst/uiState';
 import { useEngine } from './useEngine';
 import { useGlyphAtlas } from './useGlyphAtlas';
 import { useImageSet } from './useImageSet';
 
 /**
- * The surround around the document, from `terminal.css` (`--bg-primary`). The
- * document's own background is drawn by the engine as instance 0, so the clear
- * color no longer depends on the project.
+ * A `#rrggbb` colour as the renderer's clear colour. The surround is chosen in the
+ * shell (`SURROUND_COLORS`), separate from the UI theme; the document's own
+ * background is drawn by the engine as instance 0.
  */
-const SURROUND: Color = [0.039, 0.039, 0.039, 1];
+function hexToColor(hex: string): Color {
+  const value = parseInt(hex.slice(1), 16);
+  return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255, 1];
+}
 
 const EMPTY_HINT = 'Drop an image, paste, or use Load image';
 
@@ -104,15 +108,8 @@ export const ViewportArea: React.FC = () => {
   // canvas, which reads as a flash.
   const engine = useEngine(glyphInput, { ready: glyphs.ready && images.ready, imageSet: imageSetInput });
 
-  /**
-   * The heat map the link editor asked for, if any (`engineContext`).
-   *
-   * It is drawn **instead of** the frame, not on top of it: it is a grey ramp of
-   * every drawn cell, and the frame's own colours would make it unreadable. The
-   * status line still describes the frame underneath, which is what the user
-   * goes back to.
-   */
-  const overlay = useEngineOverlay();
+  // The link editor's heat map is not drawn here any more: it shows in its own
+  // pop-up (`HoverPreview`, mounted by `EngineProvider`), so the frame stays visible.
 
   const assetId = useDocumentSlice((project) => project.source.assetId);
   const crop = useDocumentSlice((project) => project.source.crop);
@@ -128,6 +125,12 @@ export const ViewportArea: React.FC = () => {
 
   const [dropError, setDropError] = useState<string | null>(null);
   const depth = useRef(0);
+
+  const surround = useShell((state) => state.surround);
+  const compare = useShell((state) => state.compare);
+  const background = useMemo(() => hexToColor(SURROUND_COLORS[surround]), [surround]);
+  // Where the output is on screen, for the compare overlay. The viewport reports it.
+  const [contentRect, setContentRect] = useState<ContentRect | null>(null);
 
   const setDropping = (value: boolean): void =>
     app.ui.update((state) => (state.dropping === value ? state : { ...state, dropping: value }));
@@ -192,20 +195,22 @@ export const ViewportArea: React.FC = () => {
       onDrop={onDrop}
     >
       <Viewport
-        instances={overlay ?? engine.instances}
-        preview={overlay !== null}
+        instances={engine.instances}
         glyphAtlas={glyphs.atlas}
         imageSet={imageData}
         innerBlend={innerBlend}
-        backgroundCount={overlay ? 0 : backgroundCount}
+        backgroundCount={backgroundCount}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}
-        background={SURROUND}
+        background={background}
         empty={!hasSource}
         emptyHint={EMPTY_HINT}
         banner={dropError ?? engine.error}
         status={hasSource ? statusLine(engine.cellCount, engine.timings) : null}
+        onContentRect={setContentRect}
       />
+
+      {compare && hasSource && <CompareOverlay rect={contentRect} />}
 
       {dropping && (
         <div className="rework-drop">

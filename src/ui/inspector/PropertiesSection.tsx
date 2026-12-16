@@ -433,23 +433,26 @@ function fallbackOf(def: PropDef, content: Layer['content']): number | Color {
   return def.fallback ?? DEFAULT_CONST[def.prop];
 }
 
-export const PropertiesSection: React.FC = () => {
+/**
+ * The property rows named by `props`, in that order, without a frame. A row that does
+ * not apply to the content (Tint on a shape, Stroke on glyphs) is left out, as in the
+ * full list. Each row keeps its link behaviour: row → link summary → inline chain editor.
+ */
+export const PropertyRows: React.FC<{ props: readonly PropertyId[] }> = ({ props }) => {
   const layer = useLayer();
   const derived = useDocumentSlice((project) => project.channels);
   const knobs = useDocumentSlice((project) => project.knobs);
   const names: NameLookup = useMemo(() => ({ derived, knobs }), [derived, knobs]);
   const content = layer.content;
 
-  const shown = DEFS.filter((def) => isShown(def, content));
+  const rows = props.flatMap((id) => {
+    const def = DEFS.find((entry) => entry.prop === id);
+    return def && isShown(def, content) ? [def] : [];
+  });
 
   return (
-    <CollapsibleSection
-      title="Properties"
-      persistKey="rework-properties"
-      defaultOpen
-      badge={`${shown.length}`}
-    >
-      {shown.map((def) => (
+    <>
+      {rows.map((def) => (
         <PropertyRow
           key={def.prop}
           def={def}
@@ -459,6 +462,23 @@ export const PropertiesSection: React.FC = () => {
           fallback={fallbackOf(def, content)}
         />
       ))}
+    </>
+  );
+};
+
+/** Every property row that applies to the layer's content, in one framed section. */
+export const PropertiesSection: React.FC = () => {
+  const layer = useLayer();
+  const shownCount = DEFS.filter((def) => isShown(def, layer.content)).length;
+
+  return (
+    <CollapsibleSection
+      title="Properties"
+      persistKey="rework-properties"
+      defaultOpen
+      badge={`${shownCount}`}
+    >
+      <PropertyRows props={DEFS.map((def) => def.prop)} />
       <Hint>
         Click a link summary to open its chain of steps or formula. Hover any card to preview its
         values on the canvas.

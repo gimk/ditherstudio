@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **in progress — Phases 0–5 done, Phase 5b next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **in progress — Phases 0–5b done, Phase 6 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -826,8 +826,8 @@ renderer regressions.
 | 2 — Glyph content, dither and steps, Adjust stage | done | `b840960` |
 | 3 — Link editor: chains, knobs, formulas | done | `717427a` |
 | 4 — Image-set content, color matching | done | `2bc0fca` |
-| 5 — More grid presets, overlap, draw order | done | (this commit) |
-| 5b — UI pass | next | |
+| 5 — More grid presets, overlap, draw order | done | `6040f39` |
+| 5b — UI pass: canvas-first shell, Darkroom look | done | (this commit) |
 | 6, 7 | not started | |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
@@ -841,6 +841,14 @@ Checks at the end of Phase 5: `tsc -b` clean, `vite build` OK, 673 Vitest tests 
 Visual checks in the built-in browser: the five new recipes, triangle seams, the grid
 and shape drop-downs, the Draw section, and a Game Boy palette link. Four parallel
 subagents built grids, shapes, draw order and colour links.
+
+Checks at the end of Phase 5b: `tsc -b` clean, `vite build` OK, 709 Vitest tests pass.
+Visual checks in the built-in browser at 1600 × 950: dock and popovers (keys S, 1, 2, 3,
+L), a link opened from the Drive popover moving to the sheet, the sheet tabs, the
+before/after compare, the surround swatches, the Looks popover, the hover pop-up on a
+step card, and the tools hiding during a canvas drag. Phase 5b was built in two rounds
+of parallel subagents: first a three-tab inspector with a source panel, then the
+canvas-first shell that replaced it.
 
 **Decisions made during the work (differ from or add to the design above):**
 
@@ -904,6 +912,30 @@ subagents built grids, shapes, draw order and colour links.
 - Recipes reset the draw order and the blend unless they set them. New recipes:
   ENGRAVING, POINTILLISM, INK DOTS, RADIAL, TRIANGLES.
 
+- Phase 5b layout: canvas first. The output fills the window; the tools float over it.
+  - Top bar: before/after compare (key B), canvas surround (black, grey, paper; separate
+    from the UI theme), and "All settings".
+  - Dock at the bottom: Source, Grid, Content, Drive, Looks (keys S, 1, 2, 3, L). Each
+    opens a popover above the dock with the main controls only. Escape closes it.
+  - Side sheet on the right (default 440 px, 360–720): every setting, in tabs Source,
+    1 Grid, 2 Content, 3 Drive; optional settings in "More" areas. Opening it closes the
+    popover, so at most two floating layers show. A link editor opened from the Drive
+    popover moves to the sheet. One OpenEditorProvider serves both.
+  - The floating tools hide while the pointer drags on the canvas.
+  - The canvas is still a split tree like Blender, starting with the output alone; the
+    tree is saved under `dither-rework:layout-v2`.
+  - Compare draws the original with the same affine (`imageToOutput`) the pipeline
+    inverts to sample, so the two halves line up.
+  - Shell state (popover, sheet, compare, surround) is a module store,
+    `src/ui/layout/canvasFirst/uiState.ts`.
+- Look: "Darkroom". Near-black, mono type, square corners, 1 px hairlines, no shadows.
+  One acid accent (#d4ff3a) only for active, selected and on states and focus rings.
+  `src/ui/styles/darkroom.css`, scoped to `.cf-root`, loads last.
+- Hovering a step card no longer replaces the main canvas. A 300 px pop-up next to the
+  card shows the value map of that step (a second WebGL view, with a 0–1 legend).
+- Controls are larger in the inspector and the panes: 40 px rows, 110 px labels, a 28 px
+  slider hit area with an 18 px thumb, 32 px number boxes, 13 px text.
+
 **Known limits and debt:**
 
 - Performance above budget: a grid change on a rotated or hex grid at ~100k cells takes
@@ -916,11 +948,19 @@ subagents built grids, shapes, draw order and colour links.
 - Gradient stop positions are typed, not dragged. Gradients blend in sRGB, not OKLab.
   The level-1 `readLink` reads two-stop gradients only. The tone-curve card was not tested with a real
   pointer drag.
-- The inspector needs a usability and discoverability pass (Phase 5b).
+- Dividers work with a pointer only, not with the keyboard.
+- The Drive tab has no Width, Height or Offset rows (no property definitions yet).
+- No unit tests for the panel widths or the pop-up placement.
+- The framed section wrappers (ContentSection, DrawSection, PropertiesSection,
+  KnobsSection, ChannelsSection) may now be unused; clean them up.
+- The compare position is not saved, and the original is drawn without mipmaps (it may
+  alias at small zoom). ViewportArea re-renders on each pan or zoom to track the rect.
+- The Source popover repeats the four-line Fit update from SourceSection.
+- The panes start 56 px under the top bar, so the canvas is not fully edge to edge.
 - Matching uses one mean colour per image. The 2×2 / 3×3 colour layout of §4.6 is not
   used. The cells have no sub-cell samples yet.
 - Thumbnails are kept in memory only. A page reload decodes the set again.
-- The inspector shows no thumbnail preview of the set yet (Phase 5b).
+- The inspector shows no thumbnail preview of the set yet.
 - Export of image sets with the project (`.zip`) is not done (Phase 6).
 
 
@@ -974,6 +1014,8 @@ a new content type works on every grid, with every link. The looks named under
   changes only one time: information hierarchy, progressive disclosure (simple first,
   depth on demand), labels and help text in plain language, empty states, onboarding
   for a first image, keyboard access.
+- **Status:** done. See §12.1. Canvas-first shell: a dock with popovers, a settings
+  sheet, before/after compare, a hover pop-up, and the Darkroom look.
 - Discoverability: show what can be linked, what a channel or step does (preview on
   hover), and what each recipe changes.
 - **Milestone:** a first-time user loads an image, picks a look, and changes it in a

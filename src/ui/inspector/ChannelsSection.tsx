@@ -155,7 +155,8 @@ const ChannelEntry: React.FC<{
 /* Section                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export const ChannelsSection: React.FC = () => {
+/** The channel list and its add button, without a frame. */
+export const ChannelsControls: React.FC = () => {
   const project = useDocumentSlice((document) => document);
   const channels = project.channels;
   const knobs = project.knobs;
@@ -180,13 +181,7 @@ export const ChannelsSection: React.FC = () => {
   };
 
   return (
-    <CollapsibleSection
-      title="Your channels"
-      icon={<SlidersHorizontal size={13} />}
-      persistKey="rework-channels"
-      defaultOpen={channels.length > 0}
-      badge={`${channels.length}`}
-    >
+    <>
       {channels.length === 0 && (
         <Hint>
           A channel is a named value you define once and reuse in any link: “ink = dither(darkness,
@@ -233,6 +228,22 @@ export const ChannelsSection: React.FC = () => {
       >
         <Plus size={12} /> ADD CHANNEL
       </button>
+    </>
+  );
+};
+
+/** The channels in their frame, as the inspector shows them. */
+export const ChannelsSection: React.FC = () => {
+  const channels = useDocumentSlice((document) => document.channels);
+  return (
+    <CollapsibleSection
+      title="Your channels"
+      icon={<SlidersHorizontal size={13} />}
+      persistKey="rework-channels"
+      defaultOpen={channels.length > 0}
+      badge={`${channels.length}`}
+    >
+      <ChannelsControls />
     </CollapsibleSection>
   );
 };

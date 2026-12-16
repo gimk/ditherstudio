@@ -28,6 +28,8 @@ import type { InstanceBuffer } from '../../core/instances/types';
 import { createEngineClient, type EngineClient } from '../../engine/engineClient';
 import type { FieldSummary } from '../../engine/inspectTypes';
 
+import { HoverPreview } from './HoverPreview';
+
 /** How long an inspection waits for the user to stop typing or dragging. */
 export const INSPECT_DEBOUNCE_MS = 40;
 
@@ -46,11 +48,11 @@ export function useEngineClient(): EngineClient | null {
 }
 
 /**
- * The heat map to draw **instead of** the frame, or null when there is none.
+ * The heat map of the hovered link card, or null when there is none. It is drawn
+ * in the `HoverPreview` pop-up, never over the frame: the main canvas always shows
+ * the real picture.
  *
- * An overlay is a full instance buffer — every drawn cell as a grey square — so
- * it replaces the picture rather than blending with it: the frame's own colours
- * would fight the grey ramp.
+ * An overlay is a full instance buffer — every drawn cell as a grey square.
  */
 export function useEngineOverlay(): InstanceBuffer | null {
   return useContext(OverlayContext);
@@ -93,7 +95,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   return (
     <ClientContext.Provider value={client}>
-      <OverlayContext.Provider value={overlay}>{children}</OverlayContext.Provider>
+      <OverlayContext.Provider value={overlay}>
+        {children}
+        {/* One pop-up for the whole app, outside the layout (a portal into body). */}
+        <HoverPreview overlay={overlay} />
+      </OverlayContext.Provider>
     </ClientContext.Provider>
   );
 };

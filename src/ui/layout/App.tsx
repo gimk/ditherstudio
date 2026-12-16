@@ -1,14 +1,17 @@
 /**
- * The shell: one document store, one viewport, one inspector (§7.3, §13).
+ * The shell: one document store, one viewport, one set of tools (§7.3, §13).
  *
  * Everything that is neither the document nor a control lives here:
  * - the store is created once and handed down through `AppStoreProvider` and
  *   `DocumentStoreProvider`, so every panel reads the same document;
- * - one engine client for the whole app (`EngineProvider`), so the inspector can
+ * - one engine client for the whole app (`EngineProvider`), so the tools can
  *   inspect the same cells the viewport draws;
  * - the project is saved to localStorage, debounced, and restored on start;
  * - undo/redo come from the keyboard;
  * - a pasted image becomes the source, the same way a dropped one does.
+ *
+ * The layout itself is the canvas-first shell (`canvasFirst/Shell`): the output
+ * fills the window and the tools float over it.
  */
 
 import React, { useEffect, useRef } from 'react';
@@ -25,8 +28,7 @@ import {
 import { loadSourceFile, restoreSourceInfo } from '../store/source';
 import { useDocumentSlice } from '../inspector/layerEdit';
 import { EngineProvider } from './engineContext';
-import { ViewportArea } from './ViewportArea';
-import { Inspector } from '../inspector/Inspector';
+import { Shell } from './canvasFirst/Shell';
 
 /** The image first in the clipboard, if there is one. */
 function imageFromClipboard(data: DataTransfer | null): File | null {
@@ -49,7 +51,7 @@ function imageFromClipboard(data: DataTransfer | null): File | null {
   return null;
 }
 
-const Shell: React.FC = () => {
+const Workbench: React.FC = () => {
   const app = useAppStore();
   const assetId = useDocumentSlice((project) => project.source.assetId);
 
@@ -82,21 +84,7 @@ const Shell: React.FC = () => {
     return () => window.removeEventListener('paste', onPaste);
   }, [app]);
 
-  return (
-    <div className="app-container">
-      <header className="app-header">
-        <div className="brand-title">DITHER STUDIO — rework preview</div>
-      </header>
-      <div className="rework-body">
-        <main className="rework-main">
-          <ViewportArea />
-        </main>
-        <aside className="rework-inspector">
-          <Inspector />
-        </aside>
-      </div>
-    </div>
-  );
+  return <Shell />;
 };
 
 export const App: React.FC = () => {
@@ -109,7 +97,7 @@ export const App: React.FC = () => {
     <AppStoreProvider store={store}>
       <DocumentStoreProvider store={store.document}>
         <EngineProvider>
-          <Shell />
+          <Workbench />
         </EngineProvider>
       </DocumentStoreProvider>
     </AppStoreProvider>

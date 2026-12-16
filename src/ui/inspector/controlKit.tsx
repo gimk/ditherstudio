@@ -13,6 +13,7 @@
 
 import React from 'react';
 
+import '../styles/controls.css';
 import { useDocumentStore } from '../store/documentStore';
 import {
   DeferredColorInput,

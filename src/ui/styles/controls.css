@@ -1,0 +1,381 @@
+/*
+ * Inspector and image-settings controls, sized for comfortable use.
+ *
+ * Everything here is scoped under `.rework-inspector` and `.workspace-pane` so
+ * the legacy UI keeps the sizes in terminal.css. Selectors are written with
+ * enough specificity to beat the older rules without touching them.
+ *
+ * Slider fill: the React slider components already set `--slider-pct` on the
+ * input (the filled share of the track, in %). The track gradients in
+ * terminal.css read that variable; the rules below only change geometry.
+ */
+
+/* Base text ---------------------------------------------------------------- */
+
+.rework-inspector,
+.workspace-pane {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.rework-inspector .rework-hint,
+.workspace-pane .rework-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 4px 0 10px;
+}
+
+.rework-inspector .rework-unit,
+.workspace-pane .rework-unit,
+.rework-inspector .rework-note,
+.workspace-pane .rework-note {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* Rows: label | control | optional link button ------------------------------ */
+
+.rework-inspector .control-row:not(.control-row-tight):not(.control-row-spaced-below),
+.workspace-pane .control-row:not(.control-row-tight):not(.control-row-spaced-below) {
+  min-height: 40px;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+
+.rework-inspector .control-row:last-child,
+.workspace-pane .control-row:last-child {
+  margin-bottom: 0;
+}
+
+.rework-inspector .control-row.rework-row,
+.workspace-pane .control-row.rework-row {
+  align-items: center;
+}
+
+.rework-inspector .control-row > .control-label,
+.workspace-pane .control-row > .control-label {
+  flex: 0 0 110px;
+  width: 110px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.rework-inspector .control-input-wrapper,
+.workspace-pane .control-input-wrapper {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 10px;
+}
+
+.rework-inspector .control-row > .control-input-wrapper,
+.workspace-pane .control-row > .control-input-wrapper {
+  flex: 1 1 0;
+}
+
+.rework-inspector .control-label.is-muted,
+.workspace-pane .control-label.is-muted {
+  color: var(--text-dim);
+}
+
+/* Sliders ------------------------------------------------------------------ */
+
+/* The hit area is 28px tall; the visible track stays 6px inside it. */
+.rework-inspector input[type='range'],
+.workspace-pane input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* WebKit track: 6px, rounded, filled to --slider-pct. */
+.rework-inspector input[type='range']::-webkit-slider-runnable-track,
+.workspace-pane input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border: none;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--slider-pct, 0%),
+    var(--bg-control) var(--slider-pct, 0%),
+    var(--bg-control) 100%
+  );
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.rework-inspector input[type='range']:hover::-webkit-slider-runnable-track,
+.workspace-pane input[type='range']:hover::-webkit-slider-runnable-track {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+/* WebKit thumb: 18px round, 2px ring. margin-top centres it on the 6px track. */
+.rework-inspector input[type='range']::-webkit-slider-thumb,
+.workspace-pane input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 2px solid var(--bg-primary);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  cursor: ew-resize;
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.rework-inspector input[type='range']:hover::-webkit-slider-thumb,
+.workspace-pane input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px var(--accent-glow);
+}
+
+.rework-inspector input[type='range']:active::-webkit-slider-thumb,
+.workspace-pane input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+  cursor: grabbing;
+  box-shadow: 0 0 0 6px var(--accent-glow);
+}
+
+.rework-inspector input[type='range']:focus-visible::-webkit-slider-thumb,
+.workspace-pane input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--bg-primary), 0 0 0 5px var(--accent);
+}
+
+/* Firefox track, fill and thumb. */
+.rework-inspector input[type='range']::-moz-range-track,
+.workspace-pane input[type='range']::-moz-range-track {
+  height: 6px;
+  border: none;
+  border-radius: 3px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.rework-inspector input[type='range']::-moz-range-progress,
+.workspace-pane input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.rework-inspector input[type='range']:hover::-moz-range-track,
+.workspace-pane input[type='range']:hover::-moz-range-track {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+.rework-inspector input[type='range']::-moz-range-thumb,
+.workspace-pane input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--bg-primary);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  cursor: ew-resize;
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.rework-inspector input[type='range']:hover::-moz-range-thumb,
+.workspace-pane input[type='range']:hover::-moz-range-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px var(--accent-glow);
+}
+
+.rework-inspector input[type='range']:active::-moz-range-thumb,
+.workspace-pane input[type='range']:active::-moz-range-thumb {
+  transform: scale(1.2);
+  cursor: grabbing;
+  box-shadow: 0 0 0 6px var(--accent-glow);
+}
+
+.rework-inspector input[type='range']:focus-visible::-moz-range-thumb,
+.workspace-pane input[type='range']:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--bg-primary), 0 0 0 5px var(--accent);
+}
+
+.rework-inspector input[type='range']:disabled,
+.workspace-pane input[type='range']:disabled {
+  opacity: 0.35;
+}
+
+/* Number boxes ------------------------------------------------------------- */
+
+.rework-inspector .number-input,
+.workspace-pane .number-input,
+.rework-inspector input[type='number'],
+.workspace-pane input[type='number'] {
+  height: 32px;
+  min-height: 32px;
+  width: 68px;
+  padding: 4px 6px;
+  font-size: 13px;
+  text-align: right;
+  flex: 0 0 auto;
+}
+
+.rework-inspector .number-input.number-input-sm,
+.workspace-pane .number-input.number-input-sm {
+  width: 68px;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+/* Beats `.rework-row .number-input` in terminal.css regardless of load order. */
+.rework-inspector .rework-row .number-input,
+.workspace-pane .rework-row .number-input {
+  width: 68px;
+}
+
+.rework-inspector .rework-seed .number-input,
+.workspace-pane .rework-seed .number-input {
+  width: 84px;
+}
+
+.rework-inspector .rework-range .number-input,
+.workspace-pane .rework-range .number-input {
+  width: 68px;
+}
+
+/* Text fields, selects ----------------------------------------------------- */
+
+.rework-inspector .text-input,
+.workspace-pane .text-input,
+.rework-inspector input[type='text'],
+.workspace-pane input[type='text'] {
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.rework-inspector select,
+.workspace-pane select,
+.rework-inspector .rework-select,
+.workspace-pane .rework-select {
+  height: 34px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.rework-inspector .rework-select,
+.workspace-pane .rework-select {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Segmented choice buttons ------------------------------------------------- */
+
+.rework-inspector .rework-choice,
+.workspace-pane .rework-choice {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rework-inspector .rework-choice .btn,
+.workspace-pane .rework-choice .btn {
+  flex: 1 1 auto;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Buttons and steppers ----------------------------------------------------- */
+
+.rework-inspector .btn-sm,
+.workspace-pane .btn-sm {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.rework-inspector .btn-icon-sq,
+.workspace-pane .btn-icon-sq,
+.rework-inspector .slider-nudge-btn,
+.workspace-pane .slider-nudge-btn {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+
+.rework-inspector .slider-nudge-btn svg,
+.workspace-pane .slider-nudge-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The chain (link) button at the end of a row: 32 x 32. */
+.rework-inspector .rework-icon-btn,
+.workspace-pane .rework-icon-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.rework-inspector .rework-icon-btn svg,
+.workspace-pane .rework-icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Toggle switches: 22px tall. */
+.rework-inspector .toggle-switch-btn,
+.workspace-pane .toggle-switch-btn {
+  height: 22px;
+  padding: 0 8px 0 3px;
+  gap: 8px;
+  border-radius: 11px;
+}
+
+.rework-inspector .toggle-switch-track,
+.workspace-pane .toggle-switch-track {
+  box-sizing: border-box;
+  width: 32px;
+  height: 16px;
+  border-radius: 8px;
+}
+
+.rework-inspector .toggle-switch-thumb,
+.workspace-pane .toggle-switch-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+.rework-inspector .toggle-switch-btn.is-active .toggle-switch-thumb,
+.workspace-pane .toggle-switch-btn.is-active .toggle-switch-thumb {
+  transform: translateX(16px);
+}
+
+.rework-inspector .toggle-switch-text,
+.workspace-pane .toggle-switch-text {
+  font-size: 11px;
+  width: 26px;
+}
+
+/* Colour swatch --------------------------------------------------------- */
+
+.rework-inspector .color-swatch,
+.workspace-pane .color-swatch {
+  width: 32px;
+  height: 32px;
+}
+
+.rework-inspector .color-hex-field,
+.workspace-pane .color-hex-field {
+  height: 32px;
+  font-size: 13px;
+}

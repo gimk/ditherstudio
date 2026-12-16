@@ -10,7 +10,7 @@ import { Sliders, Trash2 } from 'lucide-react';
 import type { Knob } from '../../core/document/types';
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
 import { NumberInput, PrecisionSlider } from '../widgets/controlPrimitives';
-import { useGestureEnd } from './controlKit';
+import { Hint, useGestureEnd } from './controlKit';
 import { useDocumentSlice, useUpdateProject } from './layerEdit';
 import { deleteKnob, uniqueKnobName } from './links/linkModel';
 
@@ -160,20 +160,17 @@ const KnobRow: React.FC<{
   );
 };
 
-export const KnobsSection: React.FC = () => {
+/** The knob sliders, without a frame. Knobs appear here when a link or formula creates one. */
+export const KnobsControls: React.FC = () => {
   const knobs = useDocumentSlice((project) => project.knobs);
   const update = useUpdateProject();
 
-  if (knobs.length === 0) return null;
+  if (knobs.length === 0) {
+    return <Hint>No knobs yet. A link or formula that creates one puts its slider here.</Hint>;
+  }
 
   return (
-    <CollapsibleSection
-      title="Knobs"
-      icon={<Sliders size={13} />}
-      persistKey="rework-knobs"
-      defaultOpen
-      badge={`${knobs.length}`}
-    >
+    <>
       {knobs.map((knob) => (
         <KnobRow
           key={knob.id}
@@ -193,6 +190,23 @@ export const KnobsSection: React.FC = () => {
           onDelete={() => update((project) => deleteKnob(project, knob.id))}
         />
       ))}
+    </>
+  );
+};
+
+/** The knob sliders in their frame. Renders nothing while there are no knobs. */
+export const KnobsSection: React.FC = () => {
+  const knobs = useDocumentSlice((project) => project.knobs);
+  if (knobs.length === 0) return null;
+  return (
+    <CollapsibleSection
+      title="Knobs"
+      icon={<Sliders size={13} />}
+      persistKey="rework-knobs"
+      defaultOpen
+      badge={`${knobs.length}`}
+    >
+      <KnobsControls />
     </CollapsibleSection>
   );
 };

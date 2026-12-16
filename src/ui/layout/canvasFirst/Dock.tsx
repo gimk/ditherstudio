@@ -1,0 +1,50 @@
+/**
+ * The floating dock at the bottom centre of the canvas: one button per tool
+ * popover (Source, 1 Grid, 2 Content, 3 Drive), a separator, then Looks.
+ * Each button shows its keyboard key and opens or closes its popover.
+ */
+
+import React from 'react';
+
+import { togglePopover, useShell, type PopoverId } from './uiState';
+
+interface DockItem {
+  id: PopoverId;
+  label: string;
+  key: string;
+}
+
+const STEP_ITEMS: readonly DockItem[] = [
+  { id: 'source', label: 'Source', key: 'S' },
+  { id: 'grid', label: 'Grid', key: '1' },
+  { id: 'content', label: 'Content', key: '2' },
+  { id: 'drive', label: 'Drive', key: '3' },
+];
+
+const LOOKS_ITEM: DockItem = { id: 'looks', label: 'Looks', key: 'L' };
+
+const DockButton: React.FC<{ item: DockItem }> = ({ item }) => {
+  const active = useShell((state) => state.popover === item.id);
+  return (
+    <button
+      type="button"
+      className={active ? 'btn cf-dock-btn is-active' : 'btn cf-dock-btn'}
+      data-popover-id={item.id}
+      aria-expanded={active}
+      onClick={() => togglePopover(item.id)}
+    >
+      {item.label}
+      <span className="cf-key">{item.key}</span>
+    </button>
+  );
+};
+
+export const Dock: React.FC = () => (
+  <div className="cf-dock cf-float" role="toolbar" aria-label="Tools">
+    {STEP_ITEMS.map((item) => (
+      <DockButton key={item.id} item={item} />
+    ))}
+    <span className="cf-dock-sep" aria-hidden="true" />
+    <DockButton item={LOOKS_ITEM} />
+  </div>
+);

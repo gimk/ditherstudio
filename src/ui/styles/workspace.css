@@ -1,0 +1,285 @@
+/* Workspace: split panes in the main area, and the image pane.
+   Colours come from the theme variables in terminal.css (:root). */
+
+/* ---- Split tree ------------------------------------------------------- */
+
+.ws-root {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-cell {
+  display: flex;
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ws-cell-root {
+  flex: 1 1 0;
+}
+
+.ws-split {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-split-row {
+  flex-direction: row;
+}
+
+.ws-split-column {
+  flex-direction: column;
+}
+
+/* ---- Dividers --------------------------------------------------------- */
+
+.ws-divider {
+  flex: 0 0 6px;
+  position: relative;
+  background-color: var(--border-color);
+  transition: background-color 0.12s ease;
+  touch-action: none;
+  user-select: none;
+}
+
+.ws-divider-row {
+  cursor: col-resize;
+}
+
+.ws-divider-column {
+  cursor: row-resize;
+}
+
+.ws-divider:hover,
+.ws-divider.is-dragging {
+  background-color: var(--accent);
+}
+
+/* ---- Pane ------------------------------------------------------------- */
+
+.ws-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ws-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 32px;
+  height: 32px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.ws-spacer {
+  flex: 1 1 auto;
+}
+
+.ws-select {
+  height: 24px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  background-color: var(--bg-control);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ws-select:hover {
+  background-color: var(--bg-control-hover);
+}
+
+.ws-select option:disabled {
+  color: var(--text-dim);
+}
+
+.ws-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.ws-icon-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-control-hover);
+  border-color: var(--border-color);
+}
+
+.ws-icon-btn.is-active {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  background-color: var(--accent-glow);
+}
+
+.ws-icon-btn:focus-visible,
+.ws-select:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ws-pane-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The output pane's own shell fills the body. */
+.ws-pane-body > .rework-viewport-wrap {
+  flex: 1;
+}
+
+/* ---- Original pane ---------------------------------------------------- */
+
+.ws-original {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: #0b0b0b;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ws-stage:active {
+  cursor: grabbing;
+}
+
+.ws-stage-canvas {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.ws-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center center;
+  image-rendering: auto;
+}
+
+.ws-image.is-zoomed {
+  image-rendering: pixelated;
+}
+
+.ws-stage-overlay {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  pointer-events: auto;
+  cursor: default;
+}
+
+.ws-stage-overlay .btn {
+  flex-shrink: 0;
+}
+
+.ws-stage-readout {
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  background-color: var(--bg-panel);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.ws-empty strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ws-hint {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.ws-error {
+  max-width: 320px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+/* The image settings column: a wide, scrolling inspector beside the picture.
+   It also carries `.rework-inspector`, which supplies the scroll and border. */
+.ws-settings {
+  flex: 0 0 340px;
+  min-height: 0;
+  padding: var(--sidebar-gutter);
+  box-sizing: border-box;
+  border-left: 1px solid var(--border-color);
+  font-size: 13px;
+}

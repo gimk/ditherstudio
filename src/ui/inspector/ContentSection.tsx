@@ -21,6 +21,11 @@
  * Each type remembers its settings in module state when the user switches away —
  * UI state, not document state (§7.3), so a document that holds a shape carries no
  * unused glyph or image fields, and switching back restores what was there.
+ *
+ * Phase 5b: the bodies are exported without a frame. `ContentTypeControls` holds the
+ * main controls (type, shape, glyph set, image set and Pick); `ContentOptionsControls`
+ * holds the second-level options (glyph order, variety, dither, image order, fit) that
+ * a step puts in a "More". `ContentSection` keeps the framed section for the inspector.
  */
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -135,6 +140,11 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
+/** True when the content has second-level options a step can put in a "More". */
+export function contentHasOptions(content: Layer['content']): boolean {
+  return content.type === 'glyphs' || content.type === 'images';
+}
+
 /* -------------------------------------------------------------------------- */
 /* Font select                                                                */
 /* -------------------------------------------------------------------------- */
@@ -222,10 +232,11 @@ const FontRow: React.FC<{ font: FontRef; onChange: (font: FontRef) => void }> = 
 };
 
 /* -------------------------------------------------------------------------- */
-/* Glyph editor                                                               */
+/* Glyph set                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const GlyphEditor: React.FC<{ content: GlyphContent; onChange: (next: GlyphContent) => void }> = ({
+/** Main glyph controls: the charset presets, the characters and the font. */
+const GlyphMain: React.FC<{ content: GlyphContent; onChange: (next: GlyphContent) => void }> = ({
   content,
   onChange,
 }) => {
@@ -266,21 +277,29 @@ const GlyphEditor: React.FC<{ content: GlyphContent; onChange: (next: GlyphConte
       />
 
       <FontRow font={content.font} onChange={(font) => onChange({ ...content, font })} />
-
-      <ChoiceRow
-        label="Order"
-        value={content.order}
-        options={ORDER_OPTIONS}
-        onChange={(order) => onChange({ ...content, order })}
-      />
-      <Hint>
-        {content.order === 'coverage'
-          ? 'Glyphs are sorted dark → light by their ink coverage, so any string becomes a density ramp.'
-          : 'The set keeps the order you typed it in; the Choice link maps 0 → 1 onto that order.'}
-      </Hint>
     </>
   );
 };
+
+/** Second-level glyph option: the order of the set. */
+const GlyphOptions: React.FC<{ content: GlyphContent; onChange: (next: GlyphContent) => void }> = ({
+  content,
+  onChange,
+}) => (
+  <>
+    <ChoiceRow
+      label="Order"
+      value={content.order}
+      options={ORDER_OPTIONS}
+      onChange={(order) => onChange({ ...content, order })}
+    />
+    <Hint>
+      {content.order === 'coverage'
+        ? 'Glyphs are sorted dark → light by their ink coverage, so any string becomes a density ramp.'
+        : 'The set keeps the order you typed it in; the Choice link maps 0 → 1 onto that order.'}
+    </Hint>
+  </>
+);
 
 /* -------------------------------------------------------------------------- */
 /* Image set editor                                                           */
@@ -466,7 +485,8 @@ interface ImageEditOpts {
   linkChoice?: boolean;
 }
 
-const ImageEditor: React.FC<{
+/** Main image controls: the set (add, clear, drop) and the Pick. */
+const ImageMain: React.FC<{
   content: ImageContent;
   status: ImageSetStatus | undefined;
   onEdit: (patch: (current: ImageContent) => ImageContent, opts?: ImageEditOpts) => void;
@@ -486,6 +506,15 @@ const ImageEditor: React.FC<{
         onEdit((current) => ({ ...current, pick }), { linkChoice: pick === 'choice' })
       }
     />
+  </>
+);
+
+/** Second-level image options: variety and dither when matching, order when by choice, fit. */
+const ImageOptions: React.FC<{
+  content: ImageContent;
+  onEdit: (patch: (current: ImageContent) => ImageContent, opts?: ImageEditOpts) => void;
+}> = ({ content, onEdit }) => (
+  <>
     {content.pick === 'match' ? (
       <>
         <SliderRow
@@ -535,27 +564,18 @@ const ImageEditor: React.FC<{
 );
 
 /* -------------------------------------------------------------------------- */
-/* Section                                                                    */
+/* Shared state of the two bodies                                             */
 /* -------------------------------------------------------------------------- */
 
-export const ContentSection: React.FC = () => {
+/**
+ * The content of the layer and the edits the bodies make. Both bodies use it, so the
+ * type switch and the set edits behave the same wherever they are shown.
+ */
+function useContentEdit() {
   const layer = useLayer();
   const update = useUpdateLayer();
   const content = layer.content;
   const kind: ContentKind = content.type === 'glyphs' ? 'glyphs' : content.type === 'images' ? 'images' : 'shape';
-  const isImages = kind === 'images';
-  const shape = content.type === 'shape' ? content.shape : null;
-  const shapeShown = SHAPES.some((option) => option.value === shape);
-  const glyphBadge = content.type === 'glyphs' ? `glyphs · ${splitGlyphs(content.chars).length}` : null;
-
-  // The set's analysis drives the badge and the set editor. Empty while not images.
-  const imageSetId = content.type === 'images' ? content.setId : '';
-  const imageStatus = useImageSetStatus(imageSetId);
-  const imageBadge = isImages
-    ? imageStatus?.state === 'ready'
-      ? `images · ${imageStatus.data.count}`
-      : 'images'
-    : null;
 
   const switchType = (next: ContentKind): void => {
     if (next === kind) return;
@@ -603,20 +623,29 @@ export const ContentSection: React.FC = () => {
     );
   };
 
+  return { content, kind, update, switchType, updateGlyphs, editImages };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bodies                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** Main content controls, without a frame: the type, then the controls of that type. */
+export const ContentTypeControls: React.FC = () => {
+  const { content, kind, update, switchType, updateGlyphs, editImages } = useContentEdit();
+  const imageSetId = content.type === 'images' ? content.setId : '';
+  const imageStatus = useImageSetStatus(imageSetId);
+  const shape = content.type === 'shape' ? content.shape : null;
+  const shapeShown = SHAPES.some((option) => option.value === shape);
+
   return (
-    <CollapsibleSection
-      title="Content"
-      icon={<Shapes size={13} />}
-      persistKey="rework-content"
-      defaultOpen
-      badge={glyphBadge ?? imageBadge ?? (shape ?? content.type)}
-    >
+    <>
       <ChoiceRow label="Type" value={kind} options={CONTENT_TYPES} onChange={switchType} />
 
-      {content.type === 'glyphs' && <GlyphEditor content={content} onChange={updateGlyphs} />}
+      {content.type === 'glyphs' && <GlyphMain content={content} onChange={updateGlyphs} />}
 
       {content.type === 'images' && (
-        <ImageEditor content={content} status={imageStatus} onEdit={editImages} />
+        <ImageMain content={content} status={imageStatus} onEdit={editImages} />
       )}
 
       {kind === 'shape' && (
@@ -650,6 +679,47 @@ export const ContentSection: React.FC = () => {
           <Hint>Size 1 draws a shape exactly one cell wide. Values above 1 overlap the neighbours.</Hint>
         </>
       )}
+    </>
+  );
+};
+
+/** Second-level content options, without a frame. Renders nothing for a shape. */
+export const ContentOptionsControls: React.FC = () => {
+  const { content, updateGlyphs, editImages } = useContentEdit();
+  if (content.type === 'glyphs') return <GlyphOptions content={content} onChange={updateGlyphs} />;
+  if (content.type === 'images') return <ImageOptions content={content} onEdit={editImages} />;
+  return null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Section                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export const ContentSection: React.FC = () => {
+  const layer = useLayer();
+  const content = layer.content;
+  const glyphBadge = content.type === 'glyphs' ? `glyphs · ${splitGlyphs(content.chars).length}` : null;
+
+  // The set's analysis drives the badge. Empty while not images.
+  const imageSetId = content.type === 'images' ? content.setId : '';
+  const imageStatus = useImageSetStatus(imageSetId);
+  const imageBadge = content.type === 'images'
+    ? imageStatus?.state === 'ready'
+      ? `images · ${imageStatus.data.count}`
+      : 'images'
+    : null;
+  const shape = content.type === 'shape' ? content.shape : null;
+
+  return (
+    <CollapsibleSection
+      title="Content"
+      icon={<Shapes size={13} />}
+      persistKey="rework-content"
+      defaultOpen
+      badge={glyphBadge ?? imageBadge ?? (shape ?? content.type)}
+    >
+      <ContentTypeControls />
+      <ContentOptionsControls />
     </CollapsibleSection>
   );
 };
