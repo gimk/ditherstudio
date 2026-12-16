@@ -6,6 +6,10 @@
  * A module store (not React context) so the dock, the popovers, the sheet, the
  * step pages and the viewport can all read and write it without a provider.
  * Only the sheet, its tab, its width and the surround persist.
+ *
+ * The sheet tabs follow the order of the work — Source (one image for every layer),
+ * then Layers, then the layer steps Grid, Content and Drive — in `SHEET_TABS`. The
+ * order is the only thing that list decides: the default tab stays Grid.
  */
 
 import { useSyncExternalStore } from 'react';
@@ -49,7 +53,7 @@ export const DEFAULT_SHELL_STATE: ShellState = {
   interacting: false,
 };
 
-const SHEET_TABS: readonly SheetTab[] = ['source', 'grid', 'content', 'drive', 'layers'];
+const SHEET_TABS: readonly SheetTab[] = ['source', 'layers', 'grid', 'content', 'drive'];
 const SURROUNDS: readonly Surround[] = ['black', 'grey', 'paper'];
 
 interface Persisted {

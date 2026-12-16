@@ -1,7 +1,12 @@
 /**
- * The floating dock at the bottom centre of the canvas: one button per tool
- * popover (Source, Grid, Content, Drive), a separator, then Looks.
- * Each button shows its keyboard key and opens or closes its popover.
+ * The floating dock at the bottom centre of the canvas.
+ *
+ * Source comes first, on its own: every layer draws from the same image, so the
+ * source is above the layers. Then, after a separator, the layer tools — Layers
+ * picks the level, Grid, Content and Drive edit the selected layer — with no
+ * separator between them, because they all act on that one layer. Then the usual
+ * separator and Looks. Each button shows its keyboard key and opens or closes its
+ * popover.
  */
 
 import React from 'react';
@@ -15,12 +20,14 @@ interface DockItem {
   key: string;
 }
 
-const STEP_ITEMS: readonly DockItem[] = [
-  { id: 'source', label: 'Source', key: 'S' },
+const SOURCE_ITEM: DockItem = { id: 'source', label: 'Source', key: 'S' };
+
+/** The level and the steps that act on the selected layer: no separators inside. */
+const LAYER_ITEMS: readonly DockItem[] = [
+  { id: 'layers', label: 'Layers', key: 'Y' },
   { id: 'grid', label: 'Grid', key: 'G' },
   { id: 'content', label: 'Content', key: 'C' },
   { id: 'drive', label: 'Drive', key: 'D' },
-  { id: 'layers', label: 'Layers', key: 'Y' },
 ];
 
 const LOOKS_ITEM: DockItem = { id: 'looks', label: 'Looks', key: 'L' };
@@ -44,7 +51,9 @@ const DockButton: React.FC<{ item: DockItem }> = ({ item }) => {
 
 export const Dock: React.FC = () => (
   <div className="cf-dock cf-float" role="toolbar" aria-label="Tools">
-    {STEP_ITEMS.map((item) => (
+    <DockButton item={SOURCE_ITEM} />
+    <span className="cf-dock-sep" aria-hidden="true" />
+    {LAYER_ITEMS.map((item) => (
       <DockButton key={item.id} item={item} />
     ))}
     <span className="cf-dock-sep" aria-hidden="true" />

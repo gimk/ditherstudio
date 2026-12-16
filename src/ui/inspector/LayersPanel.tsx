@@ -1,10 +1,20 @@
 /**
- * Layers panel: manage 1–8 layers, their visibility, opacity, blend mode,
- * order, and grid sharing (`gridFrom`).
+ * Layers panel: the level above the steps. A row is one layer — pick it here, then
+ * edit its Grid, Content and Drive in the tabs beside.
+ *
+ * A row shows what is on the layer: the eye, a 24 × 24 thumb of the content (the
+ * shape, the first glyphs, or the images icon), then two lines of text — the name,
+ * renamed on double-click, and a one-line summary ("Circle · Square 80 · size ←
+ * cyan", see `layerSummary`) — and the blend and opacity meta. The content thumb is
+ * drawn in the layer's own colour when its colour is a fixed value, so a row of
+ * coloured layers reads at a glance.
+ *
+ * The rest of the section manages the selected layer: visibility, opacity, blend
+ * mode, order and grid sharing (`gridFrom`).
  */
 
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Images, Plus, Trash2 } from 'lucide-react';
 
 import {
   deleteLayer,
@@ -17,10 +27,13 @@ import {
   setLayerOpacity,
   toggleLayerVisibility,
 } from '../../core/document/layers';
-import { ALL_BLEND_MODES, type BlendMode } from '../../core/document/types';
+import { ALL_BLEND_MODES, type BlendMode, type Color, type Layer } from '../../core/document/types';
+import { splitGlyphs } from '../../render/atlas/segment';
 import { resolveSelectedLayer, useAppStore, useUiState } from '../store/appStore';
+import { ShapeThumb } from '../widgets/ShapeThumb';
 import { RowShell, SliderRow } from './controlKit';
 import { useDocumentSlice } from './layerEdit';
+import { layerSummary } from './layerSummary';
 
 const BLEND_LABELS: Record<BlendMode, string> = {
   normal: 'Normal',
@@ -31,9 +44,64 @@ const BLEND_LABELS: Record<BlendMode, string> = {
   difference: 'Difference',
 };
 
+/** The thumb colour when the layer's colour is not a fixed value. */
+const THUMB_NEUTRAL = 'var(--color-text-2)';
+
+function isColor(value: number | Color | boolean): value is Color {
+  return typeof value === 'object' && value !== null && 'r' in value;
+}
+
+/**
+ * The colour of a layer's content thumb: its fixed colour when `props.color` is a
+ * constant, else the neutral label colour. A very light colour on the dark box is
+ * left as it is: the thumb must show the colour the layer actually draws with.
+ */
+function thumbColor(layer: Layer): string {
+  const prop = layer.props.color;
+  if (!prop || prop.kind !== 'const' || !isColor(prop.value)) return THUMB_NEUTRAL;
+  const { r, g, b } = prop.value;
+  const channel = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  return `rgb(${channel(r)} ${channel(g)} ${channel(b)})`;
+}
+
+/** The first glyphs of a set, clipped to the thumb by the box. */
+function glyphThumbText(chars: string): string {
+  return splitGlyphs(chars).slice(0, 3).join('');
+}
+
+/** A 24 × 24 picture of what the layer draws. */
+const LayerThumb: React.FC<{ layer: Layer }> = ({ layer }) => {
+  const color = thumbColor(layer);
+  const content = layer.content;
+
+  return (
+    <span className="rework-layer-thumb" aria-hidden="true">
+      {content.type === 'shape' && <ShapeThumb shape={content.shape} color={color} size={14} />}
+      {content.type === 'shapeSet' && (
+        <>
+          {content.shapes[0] && <ShapeThumb shape={content.shapes[0]} color={color} size={13} />}
+          {content.shapes.length > 1 && (
+            <span className="rework-layer-thumb-more">+{content.shapes.length - 1}</span>
+          )}
+        </>
+      )}
+      {content.type === 'glyphs' && (
+        <span
+          className="rework-layer-thumb-glyphs"
+          style={{ color, fontFamily: content.font.family }}
+        >
+          {glyphThumbText(content.chars)}
+        </span>
+      )}
+      {content.type === 'images' && <Images size={14} style={{ color }} />}
+    </span>
+  );
+};
+
 export const LayersPanel: React.FC = () => {
   const app = useAppStore();
-  const layers = useDocumentSlice((project) => project.layers);
+  const project = useDocumentSlice((document) => document);
+  const layers = project.layers;
   const uiSelectedId = useUiState((state) => state.selectedLayerId);
   const selected = useDocumentSlice((project) => resolveSelectedLayer(project, uiSelectedId));
   const selectedIndex = layers.findIndex((l) => l.id === selected.id);
@@ -168,32 +236,37 @@ export const LayersPanel: React.FC = () => {
                 {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
               </button>
 
-              {isEditing ? (
-                <input
-                  type="text"
-                  className="rework-layer-name-input"
-                  value={draftName}
-                  autoFocus
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => setDraftName(event.target.value)}
-                  onBlur={commitRename}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') commitRename();
-                    else if (event.key === 'Escape') setEditingId(null);
-                  }}
-                />
-              ) : (
-                <span
-                  className="rework-layer-name"
-                  title="Double-click to rename"
-                  onDoubleClick={(event) => {
-                    event.stopPropagation();
-                    startRename(layer.id, layer.name);
-                  }}
-                >
-                  {layer.name}
-                </span>
-              )}
+              <LayerThumb layer={layer} />
+
+              <span className="rework-layer-text">
+                {isEditing ? (
+                  <input
+                    type="text"
+                    className="rework-layer-name-input"
+                    value={draftName}
+                    autoFocus
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => setDraftName(event.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitRename();
+                      else if (event.key === 'Escape') setEditingId(null);
+                    }}
+                  />
+                ) : (
+                  <span
+                    className="rework-layer-name"
+                    title="Double-click to rename"
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      startRename(layer.id, layer.name);
+                    }}
+                  >
+                    {layer.name}
+                  </span>
+                )}
+                <span className="rework-layer-summary">{layerSummary(layer, project)}</span>
+              </span>
 
               <span className="rework-layer-meta">
                 {layer.blend !== 'normal' ? BLEND_LABELS[layer.blend] : ''}

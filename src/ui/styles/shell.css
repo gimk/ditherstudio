@@ -935,17 +935,17 @@
 .rework-layers-list {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-2);
+  border: var(--size-hairline) solid var(--color-line);
+  background: var(--color-surface-sunken);
 }
 
 .rework-layer-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--size-row);
-  padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--color-border);
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--size-hairline) solid var(--color-line);
   cursor: pointer;
   user-select: none;
 }
@@ -955,35 +955,89 @@
 }
 
 .rework-layer-row:hover {
-  background: var(--color-bg-3);
+  background: var(--color-control-hover);
 }
 
 .rework-layer-row.is-selected {
-  background: var(--color-bg-3);
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  background: var(--color-selected);
+  box-shadow: inset var(--size-indicator) 0 0 var(--color-accent);
 }
 
 .rework-layer-row.is-hidden .rework-layer-name {
   color: var(--color-text-3);
 }
 
-.rework-layer-name {
+/* The content thumb: a small sunken well with a hairline, holding the drawing. */
+.rework-layer-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  overflow: hidden;
+  border: var(--size-hairline) solid var(--color-line);
+  background: var(--color-surface-sunken);
+}
+
+/* How many more shapes a set holds, over the bottom-right corner of the first. */
+.rework-layer-thumb-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 var(--space-px);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-3);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+/* The first glyphs of a set, clipped to the box. */
+.rework-layer-thumb-glyphs {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Two lines: the name, then what the layer shows. */
+.rework-layer-text {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.rework-layer-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-md);
+  line-height: var(--leading-tight);
   color: var(--color-text);
 }
 
+.rework-layer-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  color: var(--color-text-3);
+}
+
 .rework-layer-name-input {
-  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   height: var(--size-control-sm);
   padding: 0 var(--space-1);
-  border: 1px solid var(--color-accent);
-  background: var(--color-bg-1);
+  border: var(--size-hairline) solid var(--color-accent);
+  background: var(--color-control);
   color: var(--color-text);
   font: inherit;
   font-size: var(--text-md);

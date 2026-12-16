@@ -2,6 +2,10 @@
  * The settings sheet: a column at the right of the window with every setting.
  * It is not floating: the canvas shrinks beside it, so the artwork is never covered.
  * Its left edge is a divider; its width is kept in localStorage.
+ *
+ * The tabs follow the order of the work: Source first, because every layer draws
+ * from the same image; then Layers, the level that holds the three layer steps —
+ * Grid, Content and Drive — which edit the selected layer.
  */
 
 import React, { useRef } from 'react';
@@ -20,10 +24,10 @@ import { closeSheet, openSheet, useShell, type SheetTab } from './uiState';
 
 const TABS: readonly { id: SheetTab; label: string }[] = [
   { id: 'source', label: 'Source' },
+  { id: 'layers', label: 'Layers' },
   { id: 'grid', label: '1 Grid' },
   { id: 'content', label: '2 Content' },
   { id: 'drive', label: '3 Drive' },
-  { id: 'layers', label: 'Layers' },
 ];
 
 function renderBody(tab: SheetTab): React.ReactNode {
