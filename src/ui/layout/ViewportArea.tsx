@@ -10,7 +10,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 
-import type { GlyphInput } from '../../engine/messages';
+import type { GlyphInput, ImageSetInput } from '../../engine/messages';
 import type { FrameTimings } from '../../engine/pipeline';
 import type { Color } from '../../render/renderer';
 import type { NormalizedRect } from '../../core/document/types';
@@ -22,6 +22,7 @@ import { useEngineOverlay } from './engineContext';
 import { Viewport } from './Viewport';
 import { useEngine } from './useEngine';
 import { useGlyphAtlas } from './useGlyphAtlas';
+import { useImageSet } from './useImageSet';
 
 /**
  * The surround around the document, from `terminal.css` (`--bg-primary`). The
@@ -80,9 +81,27 @@ export const ViewportArea: React.FC = () => {
     return { key, order, emptyTiles };
   }, [glyphs]);
 
-  // `ready` false holds the last frame while the atlas builds: a glyph layer with
-  // no tiles would paint an empty canvas, which reads as a flash.
-  const engine = useEngine(glyphInput, { ready: glyphs.ready });
+  /**
+   * The image set of the current content, or the previous one while a new set is
+   * being analysed (§4.6). Like the glyph atlas it goes to the engine and the
+   * renderer from here: it is derived from the analysis, not from the document.
+   */
+  const images = useImageSet();
+  const imageData = images.data;
+  const imageSetInput = useMemo<ImageSetInput | null>(() => {
+    if (!imageData) return null;
+    return {
+      key: imageData.key,
+      count: imageData.count,
+      labFill: imageData.labFill,
+      labFit: imageData.labFit,
+    };
+  }, [imageData]);
+
+  // `ready` false holds the last frame while the atlas or the image set builds: a
+  // glyph layer with no tiles, or a mosaic with no images, would paint an empty
+  // canvas, which reads as a flash.
+  const engine = useEngine(glyphInput, { ready: glyphs.ready && images.ready, imageSet: imageSetInput });
 
   /**
    * The heat map the link editor asked for, if any (`engineContext`).
@@ -172,6 +191,7 @@ export const ViewportArea: React.FC = () => {
         instances={overlay ?? engine.instances}
         preview={overlay !== null}
         glyphAtlas={glyphs.atlas}
+        imageSet={imageData}
         contentWidth={canvasWidth}
         contentHeight={canvasHeight}
         background={SURROUND}

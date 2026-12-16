@@ -6,6 +6,7 @@
  * would try to start a worker from inside the worker.
  */
 
+import type { ImageSetColors } from '../core/content/imageSet';
 import type { Project } from '../core/document/types';
 import type { FrameTimings } from './pipeline';
 import type { InspectRequest, InspectResult } from './inspectTypes';
@@ -31,8 +32,21 @@ export interface GlyphInput {
   emptyTiles?: Uint8Array;
 }
 
+/**
+ * The colours of an image set, which the instances stage matches cells against
+ * (§4.6, §4.7). The pixels stay on the main thread: only the renderer reads them.
+ *
+ * Sent once per set, like the glyph atlas: `key` is the set id.
+ */
+export interface ImageSetInput extends ImageSetColors {
+  key: string;
+}
+
 /** Main thread → worker. */
 export type WorkerRequest =
+  | ({ type: 'setImageSet' } & ImageSetInput)
+  /** No set, or it is still being analysed. */
+  | { type: 'setImageSet'; key: null }
   | {
       type: 'setImage';
       /** Asset id the pixels belong to, so the engine can cache the working copy. */

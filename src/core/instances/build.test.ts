@@ -7,12 +7,15 @@ import type { CellBuffer } from '../grid/types';
 import type { CellSamples } from '../sampling/sample';
 import { makeLink, setRange } from '../expr/links';
 import { buildInstances, writeBackground } from './build';
+import { makeImageContent } from '../content/imageSet';
 import {
   createInstanceBuffer,
   INSTANCE_FIELD,
   INSTANCE_STRIDE,
   SHAPE_CIRCLE,
   SHAPE_GLYPH,
+  SHAPE_IMAGE_FILL,
+  SHAPE_IMAGE_FIT,
   SHAPE_LINE,
   SHAPE_RING,
   SHAPE_SQUARE,
@@ -428,5 +431,105 @@ describe('buildInstances, glyph content', () => {
     });
     expect(field(buffer, 0, 'p0')).toBe(SHAPE_CIRCLE);
     expect(field(buffer, 0, 'setIndex')).toBe(0);
+  });
+});
+
+describe('buildInstances — image sets', () => {
+  /** Two images: a dark one (index 0) and a light one (index 1). */
+  const SET = {
+    count: 2,
+    labFill: Float32Array.of(0.1, 0, 0, 0.9, 0, 0),
+    labFit: Float32Array.of(0.9, 0, 0, 0.1, 0, 0),
+  };
+
+  const images = (overrides: Partial<Extract<Layer['content'], { type: 'images' }>> = {}): Layer['content'] => ({
+    ...makeImageContent('set-1'),
+    variety: 0,
+    ...overrides,
+  });
+
+  /** Cells 0 and 3 dark, 1 and 2 light. */
+  function checker(): CellSamples {
+    const s = samples();
+    for (const i of [1, 2]) {
+      s.r[i] = 0.9;
+      s.g[i] = 0.9;
+      s.b[i] = 0.9;
+    }
+    for (const i of [0, 3]) {
+      s.r[i] = 0.01;
+      s.g[i] = 0.01;
+      s.b[i] = 0.01;
+    }
+    return s;
+  }
+
+  const field = (buffer: { data: Float32Array }, index: number, name: keyof typeof INSTANCE_FIELD) =>
+    buffer.data[index * INSTANCE_STRIDE + INSTANCE_FIELD[name]];
+
+  it('draws nothing until the set is analysed, or when there is no set', () => {
+    const project = createDefaultProject();
+    expect(buildInstances(project, layerWith({}, images()), cells(), checker(), channels()).count).toBe(0);
+    expect(
+      buildInstances(project, layerWith({}, images({ setId: '' })), cells(), checker(), channels(), undefined, {
+        imageSet: SET,
+      }).count,
+    ).toBe(0);
+  });
+
+  it('matches each cell to the image of the nearest colour', () => {
+    const project = createDefaultProject();
+    const buffer = buildInstances(project, layerWith({}, images()), cells(), checker(), channels(), undefined, {
+      imageSet: SET,
+    });
+    expect(buffer.count).toBe(4);
+    expect([0, 1, 2, 3].map((i) => field(buffer, i, 'setIndex'))).toEqual([0, 1, 1, 0]);
+    expect(field(buffer, 0, 'p0')).toBe(SHAPE_IMAGE_FILL);
+  });
+
+  it('compares the whole-image colours when the content fits', () => {
+    const project = createDefaultProject();
+    const buffer = buildInstances(
+      project,
+      layerWith({}, images({ fit: 'fit' })),
+      cells(),
+      checker(),
+      channels(),
+      undefined,
+      { imageSet: SET },
+    );
+    expect([0, 1, 2, 3].map((i) => field(buffer, i, 'setIndex'))).toEqual([1, 0, 0, 1]);
+    expect(field(buffer, 0, 'p0')).toBe(SHAPE_IMAGE_FIT);
+  });
+
+  it('picks by choice over the set ordered dark → light', () => {
+    const project = createDefaultProject();
+    const choice = Float32Array.of(0, 0.99, 0.5, 0.2);
+    const buffer = buildInstances(
+      project,
+      layerWith({ choice: { kind: 'link', expr: { op: 'channel', id: 'brightness' } } }, images({ pick: 'choice' })),
+      cells(),
+      checker(),
+      channels({ brightness: choice }),
+      undefined,
+      { imageSet: SET },
+    );
+    expect([0, 1, 2, 3].map((i) => field(buffer, i, 'setIndex'))).toEqual([0, 1, 1, 0]);
+  });
+
+  it('carries the tint amount in p1 and the tint colour in the colour slots', () => {
+    const project = createDefaultProject();
+    const red: Color = { r: 1, g: 0, b: 0, a: 1 };
+    const buffer = buildInstances(
+      project,
+      layerWith({ tintAmount: { kind: 'const', value: 0.4 }, color: { kind: 'const', value: red } }, images()),
+      cells(),
+      checker(),
+      channels(),
+      undefined,
+      { imageSet: SET },
+    );
+    expect(field(buffer, 0, 'p1')).toBeCloseTo(0.4);
+    expect([field(buffer, 0, 'r'), field(buffer, 0, 'g')]).toEqual([1, 0]);
   });
 });

@@ -260,6 +260,13 @@ const CONTENT_TYPES = ['shape', 'shapeSet', 'glyphs', 'images'] as const;
 const ABC_ORDERS = ['coverage', 'manual'] as const;
 const IMAGE_ORDERS = ['brightness', 'manual'] as const;
 const IMAGE_FITS = ['fill', 'fit'] as const;
+const IMAGE_PICKS = ['match', 'choice'] as const;
+/** Some variety by default: a mosaic of one tile repeated over a sky reads as a bug. */
+export const DEFAULT_IMAGE_VARIETY = 0.3;
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
 
 /** Default glyph set for a new `glyphs` content, dark to light. */
 export const DEFAULT_GLYPH_CHARS = ' .:-=+*#%@';
@@ -298,6 +305,9 @@ export function normalizeContent(input: unknown): ContentSpec {
         setId: str(o.setId, ''),
         fit: oneOf(o.fit, IMAGE_FITS, 'fill'),
         order: oneOf(o.order, IMAGE_ORDERS, 'brightness'),
+        pick: oneOf(o.pick, IMAGE_PICKS, 'match'),
+        variety: clamp01(num(o.variety, DEFAULT_IMAGE_VARIETY)),
+        matchDither: clamp01(num(o.matchDither, 0)),
       };
   }
 }

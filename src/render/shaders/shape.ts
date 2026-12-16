@@ -47,6 +47,8 @@ export const SHAPE_ID = {
   ring: 2,
   line: 3,
   glyph: 4,
+  imageFill: 5,
+  imageFit: 6,
 } as const;
 
 export const SHAPE_UNIFORM = {
@@ -66,6 +68,12 @@ export const SHAPE_UNIFORM = {
   range: 'uRange',
   /** 1 when an atlas is uploaded; 0 makes glyph instances draw nothing. */
   atlasReady: 'uAtlasReady',
+  /** Image-set thumbnails, one per layer, sRGB RGBA, mipmapped. */
+  images: 'uImages',
+  /** Width / height of each image, R32F, one texel per image in row 0. */
+  imageAspect: 'uImageAspect',
+  /** 1 when a set is uploaded; 0 makes image instances draw nothing. */
+  imagesReady: 'uImagesReady',
 } as const;
 
 export const SHAPE_VERTEX_SOURCE = `#version 300 es
@@ -104,6 +112,8 @@ flat out float vParam;
 flat out float vSetIndex;
 
 void main() {
+  // Images (p0 5 and 6) use the cell quad as it is: fill covers it, and fit is
+  // a smaller box inside it, both worked out per fragment.
   vec2 halfSize = max(abs(aSize) * 0.5, vec2(1e-5));
   if (aShape > 3.5 && aShape < 4.5) {
     // Glyph: a square quad. The atlas fits the largest ink box of the set into the
@@ -139,6 +149,7 @@ export const SHAPE_FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
 // Linear filtering, no mipmaps: the atlas is sampled at the glyph's own scale.
 precision highp sampler2D;
+precision highp sampler2DArray;
 
 in vec2 vLocal;
 in vec2 vWorld;
@@ -157,6 +168,9 @@ uniform float uTilePx;      // atlas tile edge, texels
 uniform float uTilesPerRow; // atlas tiles per row
 uniform float uRange;       // SDF range of the atlas, texels
 uniform float uAtlasReady;  // 1 when an atlas is uploaded
+uniform sampler2DArray uImages;   // image-set thumbnails, one per layer
+uniform sampler2D uImageAspect;   // width / height per image, R32F, row 0
+uniform float uImagesReady;       // 1 when a set is uploaded
 
 out vec4 outColor;
 
@@ -241,12 +255,54 @@ void main() {
   // Derivatives first, and outside every branch: they need uniform control flow.
   float localPixel = pixelStep(vLocal);
   float worldPixel = pixelStep(vWorld);
+  vec2 localDx = dFdx(vLocal);
+  vec2 localDy = dFdy(vLocal);
+
+  // Straight fill colour and its alpha. Shapes and glyphs take the instance
+  // colour; an image takes its texel, tinted.
+  vec3 color = vColor.rgb;
+  float fillAlpha = vColor.a;
 
   float d;
   if (vShape > 3.5 && vShape < 4.5) {
     // No atlas yet: a glyph draws nothing rather than a bogus tile.
     if (uAtlasReady < 0.5) discard;
     d = sdGlyph(vLocal, vHalfSize, vSetIndex);
+  } else if (vShape > 4.5 && vShape < 6.5) {
+    // p0 = 5 / 6: one image of the set, from the texture array (§8 "Images").
+    if (uImagesReady < 0.5) discard;
+    float layer = floor(vSetIndex + 0.5);
+    float aspect = max(texelFetch(uImageAspect, ivec2(int(layer), 0), 0).r, 1e-3);
+    // Where the image sits in its square thumbnail, in UV (centred, as large as fits).
+    vec2 content = aspect >= 1.0 ? vec2(1.0, 1.0 / aspect) : vec2(aspect, 1.0);
+    float cellAspect = vHalfSize.x / vHalfSize.y;
+
+    vec2 box;
+    vec2 span;
+    if (vShape < 5.5) {
+      // Fill: the whole cell, showing the largest centred part of the image that
+      // has the cell's aspect. Dilated like squares, so tiles join with no seam.
+      box = vHalfSize;
+      float w = min(content.x, content.y * cellAspect);
+      span = vec2(w, w / cellAspect);
+      d = sdBox(vLocal, box) - localPixel * 0.5;
+    } else {
+      // Fit: the whole image, as large as fits in the cell; the rest stays empty.
+      box = aspect > cellAspect
+        ? vec2(vHalfSize.x, vHalfSize.x / aspect)
+        : vec2(vHalfSize.y * aspect, vHalfSize.y);
+      span = content;
+      d = sdBox(vLocal, box);
+    }
+
+    // Output units -> UV. Rows were uploaded top first and y grows downward, so
+    // no flip. Explicit gradients: this branch is not uniform control flow.
+    vec2 scale = span / (2.0 * box);
+    vec2 uv = 0.5 + vLocal * scale;
+    vec4 texel = textureGrad(uImages, vec3(uv, layer), localDx * scale, localDy * scale);
+    // Tint (§4.6): 0 is the image as it is, 1 is the instance colour.
+    color = mix(texel.rgb, vColor.rgb, clamp(vParam, 0.0, 1.0));
+    fillAlpha = vColor.a * texel.a;
   } else {
     d = shapeDistance(vLocal, vHalfSize, vShape, vParam);
     if (vShape < 0.5) {
@@ -269,17 +325,15 @@ void main() {
   inside = min(inside, clamp(0.5 + (uCanvasSize.y - vWorld.y) / worldPixel, 0.0, 1.0));
 
   float coverage = coverageOf(d, localPixel) * inside;
-  float alpha = vColor.a * coverage;
+  float alpha = fillAlpha * coverage;
   if (alpha <= 0.0) discard;
-
-  vec3 color = vColor.rgb;
 
   if (vStroke > 0.0) {
     // Ring just inside the boundary: |d + w/2| <= w/2. Works the same for a
     // sampled glyph distance as for an analytic one.
     float band = abs(d + vStroke * 0.5) - vStroke * 0.5;
     float strokeCoverage = coverageOf(band, localPixel);
-    color = mix(vColor.rgb, vStrokeColor, strokeCoverage);
+    color = mix(color, vStrokeColor, strokeCoverage);
   }
 
   // Premultiplied output: the drawing buffer has premultipliedAlpha = true.

@@ -27,10 +27,26 @@ import { fitView, viewMatrix, type View } from './viewport';
 /** Straight (non-premultiplied) color, components 0..1. */
 export type Color = [number, number, number, number];
 
+/**
+ * An image set as the renderer reads it (§8 "Images"): square thumbnails, one
+ * per texture-array layer, and each image's own aspect inside its square.
+ */
+export interface ImageSetTextures {
+  count: number;
+  /** Thumbnail edge, texels. */
+  size: number;
+  /** `count × size² × 4` bytes, sRGB RGBA, rows top first. */
+  pixels: Uint8Array;
+  /** Width / height per image. */
+  aspect: Float32Array;
+}
+
 export interface RenderBackend {
   setInstances(buffer: InstanceBuffer): void;
   /** The glyph SDF atlas, or null to draw no glyphs. */
   setGlyphAtlas(atlas: GlyphAtlas | null): void;
+  /** The image set's thumbnails, or null to draw no images. */
+  setImageSet(set: ImageSetTextures | null): void;
   /** Document size in output units; nothing is drawn outside it. */
   setCanvasRect(width: number, height: number): void;
   setView(view: View): void;
@@ -52,6 +68,14 @@ const NO_CLIP = 1e7;
 
 /** A 1×1 texture, all "far outside", so a bound sampler is always complete. */
 const EMPTY_ATLAS_TEXEL = new Uint8Array([255]);
+/** One transparent texel and an aspect of 1, for the same reason. */
+const EMPTY_IMAGE_TEXEL = new Uint8Array([0, 0, 0, 0]);
+const EMPTY_ASPECT_TEXEL = new Float32Array([1]);
+
+/** Texture units: the glyph atlas, the image array, the image aspects. */
+const UNIT_ATLAS = 0;
+const UNIT_IMAGES = 1;
+const UNIT_ASPECT = 2;
 
 interface GLResources {
   program: WebGLProgram;
@@ -67,6 +91,13 @@ interface GLResources {
   uTilesPerRow: WebGLUniformLocation | null;
   uRange: WebGLUniformLocation | null;
   uAtlasReady: WebGLUniformLocation | null;
+  /** Image-set thumbnails, a texture array; contents change with `setImageSet`. */
+  images: WebGLTexture;
+  /** Width / height per image, one row of R32F texels. */
+  imageAspect: WebGLTexture;
+  uImages: WebGLUniformLocation | null;
+  uImageAspect: WebGLUniformLocation | null;
+  uImagesReady: WebGLUniformLocation | null;
 }
 
 export class Renderer implements RenderBackend {
@@ -90,6 +121,13 @@ export class Renderer implements RenderBackend {
    */
   private atlas: GlyphAtlas | null = null;
 
+  /**
+   * The image set as last uploaded, kept for a context restore like the atlas.
+   * `imageLayers` is how many layers the GPU actually holds: 0 means none.
+   */
+  private imageSet: ImageSetTextures | null = null;
+  private imageLayers = 0;
+
   /** Document size, output units. Everything outside it is discarded. */
   private canvasWidth = NO_CLIP;
   private canvasHeight = NO_CLIP;
@@ -107,6 +145,9 @@ export class Renderer implements RenderBackend {
     });
     this.gl = this.handle.gl;
     this.resources = this.createResources();
+    // A complete placeholder from the start: an array sampler bound to a texture
+    // with no image is incomplete, and some drivers warn on every draw.
+    this.uploadImageSet();
   }
 
   get isContextLost(): boolean {
@@ -136,6 +177,18 @@ export class Renderer implements RenderBackend {
     if (this.disposed) return;
     this.atlas = atlas;
     this.uploadAtlas();
+    this.requestRender();
+  }
+
+  /**
+   * Hands the image set to the GPU. `null` (or an empty set) makes image
+   * instances draw nothing.
+   */
+  setImageSet(set: ImageSetTextures | null): void {
+    if (this.disposed) return;
+    if (set === this.imageSet) return;
+    this.imageSet = set;
+    this.uploadImageSet();
     this.requestRender();
   }
 
@@ -222,6 +275,7 @@ export class Renderer implements RenderBackend {
     gl.uniformMatrix3fv(resources.uView, false, matrix);
     gl.uniform2f(resources.uCanvasSize, this.canvasWidth, this.canvasHeight);
     this.bindAtlasUniforms(resources);
+    this.bindImageUniforms(resources);
 
     if (resources.instances.bytes === 0) return;
 
@@ -256,10 +310,12 @@ export class Renderer implements RenderBackend {
 
     const vao = gl.createVertexArray();
     const atlas = gl.createTexture();
-    if (!vao || !atlas) {
+    const images = gl.createTexture();
+    const imageAspect = gl.createTexture();
+    if (!vao || !atlas || !images || !imageAspect) {
       instances.dispose();
       if (vao) gl.deleteVertexArray(vao);
-      if (atlas) gl.deleteTexture(atlas);
+      for (const texture of [atlas, images, imageAspect]) if (texture) gl.deleteTexture(texture);
       gl.deleteProgram(program);
       return null;
     }
@@ -283,6 +339,11 @@ export class Renderer implements RenderBackend {
       uTilesPerRow: getUniform(gl, program, SHAPE_UNIFORM.tilesPerRow),
       uRange: getUniform(gl, program, SHAPE_UNIFORM.range),
       uAtlasReady: getUniform(gl, program, SHAPE_UNIFORM.atlasReady),
+      images,
+      imageAspect,
+      uImages: getUniform(gl, program, SHAPE_UNIFORM.images),
+      uImageAspect: getUniform(gl, program, SHAPE_UNIFORM.imageAspect),
+      uImagesReady: getUniform(gl, program, SHAPE_UNIFORM.imagesReady),
     };
   }
 
@@ -341,7 +402,7 @@ export class Renderer implements RenderBackend {
       atlas.height > 0 &&
       atlas.data.length >= atlas.width * atlas.height;
 
-    gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
     gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -378,9 +439,9 @@ export class Renderer implements RenderBackend {
     const gl = this.gl;
     const atlas = this.atlas;
 
-    gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
     gl.bindTexture(gl.TEXTURE_2D, resources.atlas);
-    gl.uniform1i(resources.uAtlas, 0);
+    gl.uniform1i(resources.uAtlas, UNIT_ATLAS);
 
     const ready = atlas !== null && atlas.tilePx > 0 && atlas.width > 0;
     if (!ready) {
@@ -395,6 +456,94 @@ export class Renderer implements RenderBackend {
     gl.uniform1f(resources.uRange, atlas.range);
   }
 
+  /**
+   * Uploads the image set: the thumbnails as a mipmapped `TEXTURE_2D_ARRAY`, and
+   * the aspects as one row of float texels the fragment stage reads by index.
+   *
+   * A set larger than the GPU's layer limit keeps its first layers; instances
+   * past them read as transparent, which `uImagesReady` would not catch, so the
+   * limit is also what `imageLayers` reports. The import cap
+   * (`MAX_SET_IMAGES`) is under the limit of every desktop GPU.
+   */
+  private uploadImageSet(): void {
+    const resources = this.resources;
+    if (!resources || this.handle.isLost()) return;
+
+    const gl = this.gl;
+    const set = this.imageSet;
+    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
+    const maxWidth = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const stride = set ? set.size * set.size * 4 : 0;
+    const usable =
+      set !== null && set.count > 0 && set.size > 0 && set.pixels.length >= stride * set.count;
+    const layers = usable ? Math.min(set.count, maxLayers, maxWidth) : 0;
+    if (usable && layers < set.count) {
+      console.warn(`[renderer] this GPU holds ${layers} images per set; ${set.count - layers} are not drawn`);
+    }
+
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, resources.images);
+    if (set && layers > 0) {
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        gl.RGBA8,
+        set.size,
+        set.size,
+        layers,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        set.pixels.subarray(0, stride * layers),
+      );
+      // Mipmaps: a mosaic cell is often a few screen pixels, and level 0 at that
+      // size would shimmer. The thumbnails are edge-padded, so a level never
+      // pulls in a dark border.
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, EMPTY_IMAGE_TEXEL);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
+    gl.bindTexture(gl.TEXTURE_2D, resources.imageAspect);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    if (set && layers > 0) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, layers, 1, 0, gl.RED, gl.FLOAT, set.aspect.subarray(0, layers));
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, EMPTY_ASPECT_TEXEL);
+    }
+    // R32F is not filterable: nearest, and read with texelFetch anyway.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+
+    this.imageLayers = layers;
+  }
+
+  /** Binds the image array and the aspects; program is in use. */
+  private bindImageUniforms(resources: GLResources): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGES);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, resources.images);
+    gl.uniform1i(resources.uImages, UNIT_IMAGES);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ASPECT);
+    gl.bindTexture(gl.TEXTURE_2D, resources.imageAspect);
+    gl.uniform1i(resources.uImageAspect, UNIT_ASPECT);
+    gl.uniform1f(resources.uImagesReady, this.imageLayers > 0 ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   private destroyResources(): void {
     const resources = this.resources;
     if (!resources) return;
@@ -402,6 +551,8 @@ export class Renderer implements RenderBackend {
 
     gl.deleteVertexArray(resources.vao);
     gl.deleteTexture(resources.atlas);
+    gl.deleteTexture(resources.images);
+    gl.deleteTexture(resources.imageAspect);
     resources.instances.dispose();
     gl.deleteProgram(resources.program);
     this.resources = null;
@@ -418,6 +569,7 @@ export class Renderer implements RenderBackend {
     }
     // The atlas is kept on the CPU, so a restore does not re-run the font stage.
     this.uploadAtlas();
+    this.uploadImageSet();
     this.render();
   }
 }

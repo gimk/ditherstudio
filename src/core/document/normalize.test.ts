@@ -200,12 +200,35 @@ describe('normalizeProject', () => {
     expect(project.layers[0].content).toEqual({ type: 'shape', shape: 'square' });
   });
 
+  it('fills the image-set match options of an older file', () => {
+    const project = normalizeProject({
+      layers: [{ content: { type: 'images', setId: 'set-1', fit: 'fill', order: 'brightness', variety: 7 } }],
+    });
+    expect(project.layers[0].content).toEqual({
+      type: 'images',
+      setId: 'set-1',
+      fit: 'fill',
+      order: 'brightness',
+      pick: 'match',
+      variety: 1,
+      matchDither: 0,
+    });
+  });
+
   it('normalizes every content type', () => {
     const cases = [
       { type: 'shape', shape: 'star' },
       { type: 'shapeSet', shapes: ['circle', 'square', 'nope'], order: 'manual' },
       { type: 'glyphs', chars: ' .#', font: { family: 'Inter', assetId: 'font-1' }, order: 'manual' },
-      { type: 'images', setId: 'set-3', fit: 'fit', order: 'manual' },
+      {
+        type: 'images',
+        setId: 'set-3',
+        fit: 'fit',
+        order: 'manual',
+        pick: 'choice',
+        variety: 0.5,
+        matchDither: 0.25,
+      },
     ];
 
     for (const content of cases) {

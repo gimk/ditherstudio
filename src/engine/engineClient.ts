@@ -8,7 +8,7 @@
  */
 
 import type { Project } from '../core/document/types';
-import type { GlyphInput, WorkerRequest, WorkerResponse } from './messages';
+import type { GlyphInput, ImageSetInput, WorkerRequest, WorkerResponse } from './messages';
 import type { FrameTimings } from './pipeline';
 import type { InspectRequest, InspectResult } from './inspectTypes';
 
@@ -30,6 +30,11 @@ export interface EngineClient {
    * change of `key`; the arrays are copied, so the caller keeps theirs.
    */
   setGlyphs(glyphs: GlyphInput | null): void;
+  /**
+   * Hand the colours of an image set over, or null when there is none (§4.6).
+   * Copied, like the glyph order.
+   */
+  setImageSet(set: ImageSetInput | null): void;
   /** Ask for the project to be drawn. Latest wins. */
   setProject(project: Project): void;
   /** A newer frame; returns an unsubscribe. */
@@ -181,6 +186,14 @@ export function createEngineClient(): EngineClient {
         order: glyphs.order,
         emptyTiles: glyphs.emptyTiles ?? NO_EMPTY_TILES,
       });
+    },
+
+    setImageSet(set) {
+      if (!set) {
+        post({ type: 'setImageSet', key: null });
+        return;
+      }
+      post({ type: 'setImageSet', key: set.key, count: set.count, labFill: set.labFill, labFit: set.labFit });
     },
 
     setProject(project) {

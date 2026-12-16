@@ -326,9 +326,20 @@ export type ContentSpec =
   | { type: 'glyphs'; chars: string; font: FontRef; order: 'coverage' | 'manual' }
   | {
       type: 'images';
+      /** Asset id of the set's manifest (`src/assets/imageSets.ts`); '' = no set yet. */
       setId: string;
       fit: 'fill' | 'fit';
       order: 'brightness' | 'manual';
+      /**
+       * How a cell picks its image (§4.7):
+       * - `match`: the image whose mean colour is nearest to the cell colour;
+       * - `choice`: the `choice` property, 0–1 over the ordered set.
+       */
+      pick: 'match' | 'choice';
+      /** `match` only, 0–1: penalty for the same image near itself. */
+      variety: number;
+      /** `match` only, 0–1: how much of the colour error diffuses to the neighbours. */
+      matchDither: number;
     };
 
 export type ContentType = ContentSpec['type'];

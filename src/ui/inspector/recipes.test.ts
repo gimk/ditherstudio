@@ -5,10 +5,11 @@ import { normalizeProject } from '../../core/document/normalize';
 import { isGradientLink, isNumberLink, readLink } from '../../core/expr/links';
 import { charsetChars } from '../../core/content/charsets';
 import { glyphLevels } from '../../core/content/glyphs';
+import { makeImageContent } from '../../core/content/imageSet';
 import { RECIPES, findRecipe } from './recipes';
 
 describe('recipes', () => {
-  it('offers the Phase 1 looks and the Phase 2 glyph looks', () => {
+  it('offers the Phase 1 looks, the Phase 2 glyph looks and the Phase 4 mosaic', () => {
     expect(RECIPES.map((recipe) => recipe.id)).toEqual([
       'pixelate',
       'halftone',
@@ -16,6 +17,7 @@ describe('recipes', () => {
       'ascii',
       'asciiDithered',
       'blocks',
+      'mosaic',
     ]);
     expect(findRecipe('halftone')?.label).toBe('HALFTONE');
     expect(findRecipe('ascii')?.label).toBe('ASCII');
@@ -161,6 +163,36 @@ describe('recipes', () => {
     if (color?.kind !== 'link') throw new Error('color is not a link');
     expect(readLink(color.expr)).toEqual({ channel: 'color', direct: true });
     expect(project.canvas.background).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+  });
+
+  it('mosaic: square grid of 40 cells, each the photo nearest its colour, tinted a little', () => {
+    const project = findRecipe('mosaic')!.apply(createDefaultProject());
+    const layer = project.layers[0];
+
+    expect(layer.grid.preset).toBe('square');
+    expect('columns' in layer.grid && layer.grid.columns).toBe(40);
+    expect(layer.grid.rotation).toBe(0);
+    expect(layer.content).toEqual({ ...makeImageContent(''), pick: 'match' });
+    expect(layer.props.tintAmount).toEqual({ kind: 'const', value: 0.25 });
+    expect(layer.props.size).toEqual({ kind: 'const', value: 1 });
+    expect(layer.props.opacity).toEqual({ kind: 'const', value: 1 });
+    expect(layer.props.rotation).toEqual({ kind: 'const', value: 0 });
+    expect(project.canvas.background).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+
+    const color = layer.props.color;
+    if (color?.kind !== 'link') throw new Error('color is not a link');
+    expect(readLink(color.expr)).toEqual({ channel: 'color', direct: true });
+  });
+
+  it('mosaic: keeps the set of a layer that already shows images', () => {
+    const before = createDefaultProject();
+    before.layers[0] = {
+      ...before.layers[0],
+      content: { ...makeImageContent('synthetic-set'), pick: 'choice' },
+    };
+    const layer = findRecipe('mosaic')!.apply(before).layers[0];
+
+    expect(layer.content).toEqual({ ...makeImageContent('synthetic-set'), pick: 'match' });
   });
 
   it('keeps the palette work out of it: a colour link is never a gradient here', () => {

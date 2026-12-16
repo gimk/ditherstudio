@@ -1,6 +1,6 @@
 # Rework Plan — Grid, Content, Bindings
 
-Status: **in progress — Phases 0–3 done, Phase 4 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
+Status: **in progress — Phases 0–4 done, Phase 5 next** (see §12.1). Branch: `working/inspiring-einstein-nc4ogm`.
 
 This document describes the redirection of Dither Studio from a set of fixed output modes
 (ASCII, pixel, vector, print) into one general tool:
@@ -825,11 +825,16 @@ renderer regressions.
 | 1 — Pipeline end to end, shape content | done | `0cf240f` |
 | 2 — Glyph content, dither and steps, Adjust stage | done | `b840960` |
 | 3 — Link editor: chains, knobs, formulas | done | `717427a` |
-| 4 — Image-set content, color matching | next | |
-| 5, 5b, 6, 7 | not started | |
+| 4 — Image-set content, color matching | done | (this commit) |
+| 5 — More grid presets, overlap, draw order | next | |
+| 5b, 6, 7 | not started | |
 
 Checks at the end of Phase 3: `tsc -b` clean, `vite build` OK, 562 Vitest tests pass.
 Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
+
+Checks at the end of Phase 4: `tsc -b` clean, `vite build` OK, 586 Vitest tests pass.
+Visual checks in the built-in browser with 150 synthetic tiles: match, fill, fit, dither,
+by choice, and reload from the asset store. The work was split over parallel subagents.
 
 **Decisions made during the work (differ from or add to the design above):**
 
@@ -845,6 +850,28 @@ Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
 - Combine steps are stored as `*`, `+`, `-`, `avg`, `max`, `min`, `mix`; `disabled` exists
   on call and binary nodes; step parameters may be knobs (`src/core/expr/chainTypes.ts`).
 - Formulas print disabled steps as `name:off(…)` / `off(a * b)`.
+- Image sets are stored like source images. Each image is one blob. One JSON manifest
+  blob lists the image ids. The hash of the manifest is the `setId`. When images are
+  added, the set gets a new id. The old set stays for undo.
+- The main thread decodes each image once. It draws a 128 px thumbnail. The image is
+  fitted and centred. The empty band is filled by repeating the edge pixels, so mipmaps
+  get no dark rim. The thread measures the mean colour in OKLab, averaged in linear
+  light. It measures two means: the centre square (for `fill`) and the whole image (for
+  `fit`). Thumbnails are cached per image. Adding images analyses only the new images.
+  A set holds at most 1024 images.
+- "Match" is a content option, not a link adapter. `content.pick` is `match` or `choice`.
+  `match` reads the cell colour from the samples. The chain editor has no colour → choice
+  step. A content option is easier to find. This differs from §4.7.
+- Matching walks the logical raster in serpentine order. `variety` adds a cost for the
+  same image within 2 cells. `matchDither` spreads the colour error with Floyd–Steinberg
+  weights. Sets above 64 images use a lazy 24³ OKLab bin grid, with the 8 nearest images
+  per bin. Smaller sets compare every image.
+- New content fields: `pick`, `variety` (default 0.3), `matchDither` (default 0). New
+  shape ids 5 (image fill) and 6 (image fit). `p1` holds the tint amount. `setIndex`
+  holds the texture-array layer. The renderer reads each image's aspect from a one-row
+  R32F texture.
+- Tint: `color` is the tint colour. `tintAmount` mixes the image towards it. 0 = image
+  only. 1 = flat colour.
 
 **Known limits and debt:**
 
@@ -859,6 +886,11 @@ Visual checks run in headless Chrome (SwiftShader), not on a real GPU.
 - Gradient links edit two stops only. The tone-curve card was not tested with a real
   pointer drag.
 - The inspector needs a usability and discoverability pass (Phase 5b).
+- Matching uses one mean colour per image. The 2×2 / 3×3 colour layout of §4.6 is not
+  used. The cells have no sub-cell samples yet.
+- Thumbnails are kept in memory only. A page reload decodes the set again.
+- The inspector shows no thumbnail preview of the set yet (Phase 5b).
+- Export of image sets with the project (`.zip`) is not done (Phase 6).
 
 
 Phases are named by the **building blocks** they add. Every block works with all the others:
@@ -897,6 +929,7 @@ a new content type works on every grid, with every link. The looks named under
 - Image-set import (folder / multi-file), analysis, texture array.
 - Color → choice match, variety, dithered matching.
 - **Milestone:** photo mosaic from a folder of images.
+- **Status:** done. See §12.1 for decisions and limits.
 
 ### Phase 5 — More grid presets, overlap, draw order
 - Remaining presets: `brick`, `diamond`, `triangle`, `radial`, `scatter`; jitter.

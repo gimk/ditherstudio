@@ -38,7 +38,7 @@ import { buildGrid } from '../core/grid/buildGrid';
 import { backgroundInstanceCount, buildInstances, writeBackground } from '../core/instances/build';
 import { createInstanceBuffer, type InstanceBuffer } from '../core/instances/types';
 import { createEvalCache, dependencies, evaluate, exprKey, type EvalContext, type Field } from '../core/expr/evaluate';
-import type { GlyphInput } from './messages';
+import type { GlyphInput, ImageSetInput } from './messages';
 import { buildOverlay, describeError, drawnCellIndices, summarizeField, type OverlayFrame } from './inspect';
 import type { FieldSummary, InspectRequest, InspectResult } from './inspectTypes';
 import { workingTransform } from '../core/pipeline';
@@ -272,6 +272,9 @@ export class Engine {
   private glyphOrder: Int32Array | null = null;
   private glyphEmptyTiles: Uint8Array | null = null;
 
+  /** The colours of the image set, or null while there is none (§4.6). */
+  private imageSet: ImageSetInput | null = null;
+
   /** Timings of the last `update`, stage by stage. */
   readonly timings: FrameTimings = { image: 0, grid: 0, adjust: 0, sample: 0, bind: 0, total: 0 };
 
@@ -302,6 +305,14 @@ export class Engine {
     this.glyphEmptyTiles = glyphs ? glyphs.emptyTiles ?? null : null;
   }
 
+  /**
+   * The colours of an image set, or null when there is none. Kept by reference,
+   * like the glyph arrays: the bind stage reads them as they are.
+   */
+  setImageSet(set: ImageSetInput | null): void {
+    this.imageSet = set;
+  }
+
   /** Forget everything: a new document usually means a new source too. */
   reset(): void {
     this.image = null;
@@ -324,6 +335,7 @@ export class Engine {
     this.glyphKey = null;
     this.glyphOrder = null;
     this.glyphEmptyTiles = null;
+    this.imageSet = null;
     this.imageSerial += 1;
   }
 
@@ -532,6 +544,7 @@ export class Engine {
       reads,
       content: layer.content,
       glyphs: this.glyphKey,
+      imageSet: this.imageSet ? this.imageSet.key : null,
       // The **values of the knobs those properties read** (§6 "Knobs"), not the
       // whole knob list: a drag on a slider nothing uses must not rebuild a
       // frame, and the slider a recipe exposes is exactly the case that has to
@@ -550,6 +563,7 @@ export class Engine {
         startIndex: background,
         glyphOrder: this.glyphOrder,
         emptyTiles: this.glyphEmptyTiles,
+        imageSet: this.imageSet,
       });
       if (background > 0) {
         // The background is record 0; the cells follow it.

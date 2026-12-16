@@ -1,6 +1,7 @@
 /**
  * Properties section (§4.6, §4.7, §6) — choice (for set content), size, color,
- * rotation, opacity.
+ * rotation, opacity. Phase 4 adds tint for image content: the amount an image is
+ * mixed towards the colour, and "Tint color" for that colour.
  *
  * A constant row has its control and a link button (Level 1). A linked row shows
  * a one-line summary of its chain; clicking the summary opens the inline chain and
@@ -11,7 +12,7 @@ import React, { useMemo, useState } from 'react';
 import { Link2 } from 'lucide-react';
 
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
-import type { Color, Expr, PropertyId, PropValue } from '../../core/document/types';
+import type { Color, Expr, Layer, PropertyId, PropValue } from '../../core/document/types';
 import { defaultChainFor, fromChain } from '../../core/expr/chain';
 import type { ChainSource } from '../../core/expr/chainTypes';
 import { WHITE } from '../../core/expr/links';
@@ -40,6 +41,12 @@ interface PropDef {
   hint: string;
   /** Only shown when the content is a set with an order to choose from. */
   needsSet?: boolean;
+  /** What the row is called when the content is an image set (§4.6). */
+  imageLabel?: string;
+  /** Hint for an image set, where the plain hint would not fit. */
+  imageHint?: string;
+  /** Only shown for image content. */
+  imagesOnly?: boolean;
 }
 
 const DEFS: PropDef[] = [
@@ -56,6 +63,7 @@ const DEFS: PropDef[] = [
     unit: '',
     hint: 'Which item of the set: 0 is the first, 1 the last. The set order is set in Content.',
     needsSet: true,
+    imageLabel: 'Image',
   },
   {
     prop: 'size',
@@ -80,6 +88,21 @@ const DEFS: PropDef[] = [
     linkMax: 1,
     unit: '',
     hint: 'Fill colour of the shape. From a number channel it goes through a gradient.',
+    imageLabel: 'Tint color',
+    imageHint: 'The colour each image is mixed towards, by Tint. It has no effect at Tint 0.',
+  },
+  {
+    prop: 'tintAmount',
+    label: 'Tint',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    linkMin: 0,
+    linkMax: 1,
+    unit: '',
+    hint: 'Mixes each image towards Color: 0 keeps the image, 1 is flat colour.',
+    imagesOnly: true,
   },
   {
     prop: 'rotation',
@@ -113,6 +136,7 @@ const DEFAULT_CONST: Record<string, number | Color> = {
   rotation: 0,
   opacity: 1,
   color: WHITE,
+  tintAmount: 0,
 };
 
 const LinkButton: React.FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => (
@@ -125,7 +149,9 @@ const PropertyRow: React.FC<{
   def: PropDef;
   names: NameLookup;
   label: string;
-}> = ({ def, names, label }) => {
+  /** Shown as a tooltip on the row, so the hint is there without taking space. */
+  hint: string;
+}> = ({ def, names, label, hint }) => {
   const layer = useLayer();
   const updateLayer = useUpdateLayer();
   const updateProject = useUpdateProject();
@@ -195,7 +221,7 @@ const PropertyRow: React.FC<{
       />
     );
     return (
-      <div className="rework-prop">
+      <div className="rework-prop" title={hint}>
         {def.kind === 'color' ? (
           <ColorRow
             label={label}
@@ -233,7 +259,7 @@ const PropertyRow: React.FC<{
   }
 
   return (
-    <div className="rework-prop">
+    <div className="rework-prop" title={hint}>
       {/* Linked: the label on its own line, the summary at full width under it. */}
       <div className="control-row rework-row rl-linked-row">
         <span className="control-label">{label}</span>
@@ -267,6 +293,24 @@ function isSetContent(content: { type: string }): boolean {
   return content.type === 'glyphs' || content.type === 'shapeSet' || content.type === 'images';
 }
 
+/**
+ * Whether a row applies to the content. An image set picks by colour unless the
+ * pick is "by choice" (§4.7), so Choice only shows then; Tint shows only for images.
+ */
+function isShown(def: PropDef, content: Layer['content']): boolean {
+  if (def.imagesOnly) return content.type === 'images';
+  if (!def.needsSet) return true;
+  if (content.type === 'images') return content.pick === 'choice';
+  return isSetContent(content);
+}
+
+/** The row's name for the content: a set calls Choice by its own word (§4.6). */
+function labelFor(def: PropDef, content: Layer['content']): string {
+  if (content.type === 'glyphs' && def.setLabel) return def.setLabel;
+  if (content.type === 'images' && def.imageLabel) return def.imageLabel;
+  return def.label;
+}
+
 export const PropertiesSection: React.FC = () => {
   const layer = useLayer();
   const derived = useDocumentSlice((project) => project.channels);
@@ -274,7 +318,7 @@ export const PropertiesSection: React.FC = () => {
   const names: NameLookup = useMemo(() => ({ derived, knobs }), [derived, knobs]);
   const content = layer.content;
 
-  const shown = DEFS.filter((def) => !def.needsSet || isSetContent(content));
+  const shown = DEFS.filter((def) => isShown(def, content));
 
   return (
     <CollapsibleSection
@@ -288,7 +332,8 @@ export const PropertiesSection: React.FC = () => {
           key={def.prop}
           def={def}
           names={names}
-          label={def.setLabel && content.type === 'glyphs' ? def.setLabel : def.label}
+          label={labelFor(def, content)}
+          hint={content.type === 'images' && def.imageHint ? def.imageHint : def.hint}
         />
       ))}
       <Hint>

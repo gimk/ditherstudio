@@ -17,12 +17,17 @@ import type { CellBuffer } from '../grid/types';
 import type { CellSamples } from '../sampling/sample';
 import type { ChannelStore, ColorField } from '../channels/compute';
 import { brightnessOf, createEvalCache, evaluate, type EvalContext } from '../expr/evaluate';
+import { imageOrder, type ImageContent, type ImageSetColors } from '../content/imageSet';
+import { matchImages } from '../content/match';
+import { linearRgbToOklab, makeOklab } from '../sampling/color';
 import {
   createInstanceBuffer,
   INSTANCE_FIELD,
   INSTANCE_STRIDE,
   SHAPE_CIRCLE,
   SHAPE_GLYPH,
+  SHAPE_IMAGE_FILL,
+  SHAPE_IMAGE_FIT,
   SHAPE_LINE,
   SHAPE_RING,
   SHAPE_SQUARE,
@@ -66,6 +71,12 @@ export interface BuildInstancesOptions {
    * fill rate of an invisible quad. Absent means "unknown, draw everything".
    */
   emptyTiles?: Uint8Array | null;
+  /**
+   * The colours of the image set (§4.6). `null` or absent means the set is not
+   * analysed yet: an image layer then emits no instances, as a glyph layer
+   * without its atlas does.
+   */
+  imageSet?: ImageSetColors | null;
 }
 
 /**
@@ -157,14 +168,32 @@ export function buildInstances(
     : null;
   if (isGlyphs && !glyphs) return buffer;
 
+  // Coverage 0 is a cell that lies outside the framed source; alpha 0 is a
+  // transparent pixel. Neither draws anything, and neither does a cell `visible`
+  // turns off.
+  const isDrawn = (i: number): boolean =>
+    samples.coverage[i] > 0 &&
+    samples.a[i] > ALPHA_EPSILON &&
+    (visible.field ? visible.field[i] > 0.5 : visible.constant >= 0.5);
+
+  // An image layer picks every cell's image first: matching is spatial (variety
+  // and dither read the neighbours), so it cannot run inside the loop below.
+  const content = layer.content;
+  let images: Int32Array | null = null;
+  let imageShape = SHAPE_IMAGE_FILL;
+  let tint: NumberSource = { constant: 0, field: null };
+  if (content.type === 'images') {
+    const set = options.imageSet ?? null;
+    if (!set || set.count <= 0 || content.setId === '') return buffer;
+    images = pickImages(content, set, cells, samples, isDrawn, () => readNumber('choice', 0));
+    imageShape = content.fit === 'fit' ? SHAPE_IMAGE_FIT : SHAPE_IMAGE_FILL;
+    tint = readNumber('tintAmount', 0);
+  }
+
   let drawn = start;
   for (let i = 0; i < count; i += 1) {
-    // Coverage 0 is a cell that lies outside the framed source; alpha 0 is a
-    // transparent pixel. Neither draws anything.
-    if (!(samples.coverage[i] > 0)) continue;
+    if (!isDrawn(i)) continue;
     const sampleAlpha = samples.a[i];
-    if (!(sampleAlpha > ALPHA_EPSILON)) continue;
-    if (visible.field ? !(visible.field[i] > 0.5) : visible.constant < 0.5) continue;
 
     // Glyph choice: `choice` 0–1 maps over the ink ordering, 1.0 being the last
     // (darkest) tile. A blank tile is skipped outright: the shader would draw
@@ -178,6 +207,12 @@ export function buildInstances(
       setIndex = tile;
       shapeId = SHAPE_GLYPH;
       shapeParam = 0;
+    } else if (images) {
+      const image = images[i];
+      if (image < 0) continue;
+      setIndex = image;
+      shapeId = imageShape;
+      shapeParam = tint.field ? tint.field[i] : tint.constant;
     }
 
     const base = drawn * INSTANCE_STRIDE;
@@ -373,6 +408,63 @@ function glyphTile(glyphs: GlyphSet, choice: number): number {
   const empty = glyphs.emptyTiles;
   if (empty && tile < empty.length && empty[tile] === 1) return -1;
   return tile;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Images                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The image of every cell, -1 where the cell draws nothing (§4.6, §4.7).
+ *
+ * - `match`: the nearest mean colour to the cell colour, with variety and
+ *   dither (`matchImages`). The colours compared are the ones the cell shows:
+ *   the centre square for `fill`, the whole image for `fit`.
+ * - `choice`: the `choice` property, 0–1 over the set ordered by brightness or
+ *   as imported, the same rule as a glyph set.
+ */
+function pickImages(
+  content: ImageContent,
+  set: ImageSetColors,
+  cells: CellBuffer,
+  samples: CellSamples,
+  isDrawn: (i: number) => boolean,
+  readChoice: () => NumberSource,
+): Int32Array {
+  const count = cells.count;
+  const lab = content.fit === 'fit' ? set.labFit : set.labFill;
+  const n = Math.min(set.count, Math.floor(lab.length / 3));
+
+  if (content.pick === 'match') {
+    const active = new Uint8Array(count);
+    const target = { l: new Float32Array(count), a: new Float32Array(count), b: new Float32Array(count) };
+    const scratch = makeOklab();
+    for (let i = 0; i < count; i += 1) {
+      if (!isDrawn(i)) continue;
+      active[i] = 1;
+      linearRgbToOklab(samples.r[i], samples.g[i], samples.b[i], scratch);
+      target.l[i] = scratch.l;
+      target.a[i] = scratch.a;
+      target.b[i] = scratch.b;
+    }
+    return matchImages(cells, target, active, { count: n, lab }, {
+      variety: content.variety,
+      dither: content.matchDither,
+    });
+  }
+
+  const lightness = new Float32Array(n);
+  for (let image = 0; image < n; image += 1) lightness[image] = lab[image * 3];
+  const order = imageOrder(lightness, content.order);
+  const choice = readChoice();
+  const chosen = new Int32Array(count).fill(-1);
+  for (let i = 0; i < count; i += 1) {
+    if (!isDrawn(i)) continue;
+    const value = choice.field ? choice.field[i] : choice.constant;
+    const raw = Math.floor((Number.isFinite(value) ? value : 0) * n);
+    chosen[i] = order[raw < 0 ? 0 : raw > n - 1 ? n - 1 : raw];
+  }
+  return chosen;
 }
 
 /* -------------------------------------------------------------------------- */

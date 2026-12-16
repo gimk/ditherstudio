@@ -18,6 +18,7 @@ import type { Color, Expr, Layer, Project, PropValue, PropertyId } from '../../c
 import { DEFAULT_GRID_COMMON } from '../../core/document/defaults';
 import { charsetChars } from '../../core/content/charsets';
 import { glyphLevels, makeGlyphContent, type GlyphContent } from '../../core/content/glyphs';
+import { makeImageContent } from '../../core/content/imageSet';
 import { makeLink, setQuantize, setRange } from '../../core/expr/links';
 
 const BLACK: Color = { r: 0, g: 0, b: 0, a: 1 };
@@ -34,7 +35,8 @@ export type RecipeId =
   | 'coloredDots'
   | 'ascii'
   | 'asciiDithered'
-  | 'blocks';
+  | 'blocks'
+  | 'mosaic';
 
 export interface Recipe {
   id: RecipeId;
@@ -242,6 +244,39 @@ export const RECIPES: readonly Recipe[] = [
                   choice: linked(makeLink('choice', 'brightness')),
                   size: constant(1),
                   color: linked(makeLink('color', 'color')),
+                  opacity: constant(1),
+                  rotation: constant(0),
+                },
+              ),
+        ),
+      };
+    },
+  },
+  {
+    id: 'mosaic',
+    label: 'MOSAIC',
+    description: 'Square cells, each the photo of your set nearest in colour',
+    apply: (project) => {
+      // Keep the set the layer already uses, so a look can be tried on the same photos.
+      // The set itself lives in the asset store, so a new layer has none yet.
+      const current = project.layers[0]?.content;
+      const setId = current?.type === 'images' ? current.setId : '';
+      return {
+        ...project,
+        canvas: { ...project.canvas, background: BLACK },
+        layers: project.layers.map((layer, index) =>
+          index !== 0
+            ? layer
+            : withLayerProps(
+                {
+                  ...layer,
+                  grid: { preset: 'square', columns: 40, ...DEFAULT_GRID_COMMON, rotation: 0 },
+                  content: { ...makeImageContent(setId), pick: 'match' },
+                },
+                {
+                  color: linked(makeLink('color', 'color')),
+                  tintAmount: constant(0.25),
+                  size: constant(1),
                   opacity: constant(1),
                   rotation: constant(0),
                 },

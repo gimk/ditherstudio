@@ -10,7 +10,7 @@
  * - sx, sy      full width and height, output units.
  * - rot         rotation in radians, clockwise on screen (y down).
  * - r, g, b, a  straight (non-premultiplied) color, 0..1.
- * - setIndex    index into a future content image set; unused by the shape pass.
+ * - setIndex    glyph atlas tile, or image-set layer; unused by plain shapes.
  * - strokeW     stroke width in output units; 0 = filled.
  * - sr, sg, sb  stroke color, straight, 0..1.
  * - p0, p1      shape id and one spare parameter (see SHAPE_*).
@@ -72,12 +72,18 @@ export const INSTANCE_BYTE_STRIDE = INSTANCE_STRIDE * 4;
  * | 2  | ring   | thickness, a fraction of the outer radius    |
  * | 3  | line   | thickness, a fraction of `sy`                |
  * | 4  | glyph  | unused; the atlas tile is `setIndex`         |
+ * | 5  | image, fill | tint amount 0–1; the layer is `setIndex` |
+ * | 6  | image, fit  | tint amount 0–1; the layer is `setIndex` |
+ *
+ * `fill` crops the image to the cell; `fit` shows all of it inside the cell.
  */
 export const SHAPE_SQUARE = 0;
 export const SHAPE_CIRCLE = 1;
 export const SHAPE_RING = 2;
 export const SHAPE_LINE = 3;
 export const SHAPE_GLYPH = 4;
+export const SHAPE_IMAGE_FILL = 5;
+export const SHAPE_IMAGE_FIT = 6;
 
 export type ShapeId =
   | typeof SHAPE_SQUARE

@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { loadImage } from '../../assets/assetStore';
 import type { FrameTimings } from '../../engine/pipeline';
 import type { EngineFrame } from '../../engine/engineClient';
-import type { GlyphInput } from '../../engine/messages';
+import type { GlyphInput, ImageSetInput } from '../../engine/messages';
 import type { InstanceBuffer } from '../../core/instances/types';
 import { useAppStore } from '../store/appStore';
 import { useEngineClient } from './engineContext';
@@ -35,6 +35,12 @@ export interface EngineOptions {
    * glyph layer that has no tiles to draw (§4.6).
    */
   ready?: boolean;
+  /**
+   * The colours of the image set the mosaic matches cells against, from
+   * `useImageSet`, or null when there is no set (§4.6). Sent like the glyph atlas:
+   * the same `key` and the same arrays mean nothing new to the worker.
+   */
+  imageSet?: ImageSetInput | null;
 }
 
 export interface EngineState {
@@ -90,7 +96,8 @@ async function loadImageCopy(assetId: string): Promise<ImageBitmap> {
  *
  * `glyphs` is the glyph atlas of the current content, or null when there is none
  * (§4.6). It is an argument rather than store state because the atlas is built
- * outside the document — see `useGlyphAtlas`.
+ * outside the document — see `useGlyphAtlas`. The image set travels the same way,
+ * in `options.imageSet` — see `useImageSet`.
  */
 export function useEngine(
   glyphs: GlyphInput | null = null,
@@ -105,6 +112,12 @@ export function useEngine(
   latestGlyphs.current = glyphs;
   /** Set by the worker effect below, so the atlas effect can reach the client. */
   const sendGlyphs = useRef<((next: GlyphInput | null) => void) | null>(null);
+  /** The newest image set a render produced, for the worker to be given on mount. */
+  const imageSetInput = options.imageSet ?? null;
+  const latestImageSet = useRef<ImageSetInput | null>(imageSetInput);
+  latestImageSet.current = imageSetInput;
+  /** Set by the worker effect below, so the image-set effect can reach the client. */
+  const sendImageSet = useRef<((next: ImageSetInput | null) => void) | null>(null);
   /** True once the frame on screen may be replaced; see `EngineOptions.ready`. */
   const readyRef = useRef(options.ready ?? true);
   readyRef.current = options.ready ?? true;
@@ -182,6 +195,25 @@ export function useEngine(
     };
     sendGlyphs.current = syncGlyphs;
 
+    // The image set is identified the same way: `key` plus the identity of its
+    // arrays. `useImageSet` hands out the same arrays for as long as the set holds,
+    // so a colour or grid edit sends nothing here.
+    let sentImageKey: string | null = null;
+    let sentLabFill: Float32Array | null = null;
+    let sentLabFit: Float32Array | null = null;
+    const syncImageSet = (next: ImageSetInput | null): void => {
+      if (disposed) return;
+      const key = next ? next.key : null;
+      const unchanged =
+        key === sentImageKey && (next === null || (next.labFill === sentLabFill && next.labFit === sentLabFit));
+      if (unchanged) return;
+      sentImageKey = key;
+      sentLabFill = next ? next.labFill : null;
+      sentLabFit = next ? next.labFit : null;
+      client.setImageSet(next);
+    };
+    sendImageSet.current = syncImageSet;
+
     const sync = (): void => {
       // A frame is on screen and the new one is not ready yet (a glyph atlas is
       // still building): keep the last good frame rather than replace it with a
@@ -228,11 +260,13 @@ export function useEngine(
     syncRef.current = sync;
     sync();
     syncGlyphs(latestGlyphs.current);
+    syncImageSet(latestImageSet.current);
     const unsubscribe = store.subscribe(sync);
 
     return () => {
       disposed = true;
       sendGlyphs.current = null;
+      sendImageSet.current = null;
       syncRef.current = null;
       unsubscribe();
       unsubscribeFrame();
@@ -248,6 +282,13 @@ export function useEngine(
   useEffect(() => {
     sendGlyphs.current?.(glyphs);
   }, [glyphKey, glyphs]);
+
+  // The same for the image set: a new set, or new colour arrays, goes to the worker
+  // without a document change. `null` sends the "no set" message.
+  const imageKey = imageSetInput ? imageSetInput.key : null;
+  useEffect(() => {
+    sendImageSet.current?.(imageSetInput);
+  }, [imageKey, imageSetInput]);
 
   // The gate opening is not a document change, so the store's subscription will
   // not fire: run the sync it would have run. Only on the false → true edge, so a

@@ -6406,6 +6406,25 @@ select:disabled {
   text-align: right;
 }
 
+/* The image set box: a dashed frame that lights up while files are dragged over it. */
+.rework-images {
+  margin: 4px 0 8px;
+  padding: 6px;
+  border: 1px dashed var(--border-color);
+  border-radius: 3px;
+}
+
+.rework-images.is-dragging {
+  border-color: var(--accent);
+}
+
+.rework-images-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
 .rework-unit {
   color: var(--text-muted);
   font-size: 10px;

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import type { InstanceBuffer } from '../../core/instances/types';
 import type { GlyphAtlas } from '../../render/atlas/glyphAtlas';
-import { Renderer, type Color } from '../../render/renderer';
+import { Renderer, type Color, type ImageSetTextures } from '../../render/renderer';
 import { fitView, panBy, zoomAt, zoomPercent, type View } from '../../render/viewport';
 
 /**
@@ -27,6 +27,11 @@ export interface ViewportProps {
    * null means no glyph layer is on screen, and glyph instances draw nothing.
    */
   glyphAtlas?: GlyphAtlas | null;
+  /**
+   * The thumbnails of the current image set, from `useImageSet`. Absent or null
+   * means no mosaic is on screen, and image instances draw nothing.
+   */
+  imageSet?: ImageSetTextures | null;
   /** The area around the canvas. Not the document background. */
   background?: Color;
   /** No source yet: no instances, and the hint instead. */
@@ -54,6 +59,7 @@ export const Viewport: React.FC<ViewportProps> = ({
   contentWidth,
   contentHeight,
   glyphAtlas = null,
+  imageSet = null,
   background = DEFAULT_BACKGROUND,
   empty = false,
   emptyHint,
@@ -216,6 +222,13 @@ export const Viewport: React.FC<ViewportProps> = ({
   useEffect(() => {
     rendererRef.current?.setGlyphAtlas(glyphAtlas);
   }, [glyphAtlas]);
+
+  // Images: the thumbnails change only when the image set does (see useImageSet).
+  // The renderer is created by the mount effect above, which runs first, so the
+  // set given on mount is applied here too.
+  useEffect(() => {
+    rendererRef.current?.setImageSet(imageSet);
+  }, [imageSet]);
 
   useEffect(() => {
     rendererRef.current?.setBackground(background);

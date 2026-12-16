@@ -215,6 +215,17 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
     return;
   }
 
+  if (message.type === 'setImageSet') {
+    // The set decides which image each cell draws: a new one is a new bind.
+    engine.setImageSet(
+      message.key === null
+        ? null
+        : { key: message.key, count: message.count, labFill: message.labFill, labFit: message.labFit },
+    );
+    void run();
+    return;
+  }
+
   if (message.type === 'inspect') {
     // Latest wins for free: an inspection is synchronous, so a newer request is
     // only handled once this one has answered.
