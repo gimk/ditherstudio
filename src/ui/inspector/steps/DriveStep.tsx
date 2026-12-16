@@ -1,6 +1,7 @@
 /** Step page "Drive" (Phase 5b): link what the image shows to what each cell draws. */
 
 import React, { useEffect } from 'react';
+import { Link2 } from 'lucide-react';
 
 import type { PropertyId } from '../../../core/document/types';
 import { ChannelsControls } from '../ChannelsSection';
@@ -59,6 +60,15 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
+      {/* The one key to the colour code: green marks a value that follows the image. */}
+      <p className="drive-legend">
+        <span className="drive-legend-bar" aria-hidden />
+        <Link2 size={13} className="drive-legend-icon" aria-hidden />
+        <span>
+          <strong>Green</strong>: follows the image, one value per cell.
+        </span>
+      </p>
+
       <div className="step-main">
         <PropertyRows props={MAIN_PROPS} />
       </div>

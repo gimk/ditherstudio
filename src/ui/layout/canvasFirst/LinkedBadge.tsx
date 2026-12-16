@@ -1,7 +1,7 @@
 /**
- * How many properties follow the image, wherever the Drive step is named (dock,
- * sheet tab, popover title), so linked state is visible without opening it. A
- * formula error in any row turns the badge into a warning.
+ * How many properties follow the image, on the sheet tab and the popover title,
+ * so linked state is visible without opening Drive. A formula error in any row
+ * turns the badge into a warning. The dock shows the warning only (`errorsOnly`).
  */
 
 import React from 'react';
@@ -10,10 +10,13 @@ import { useDocumentSlice } from '../../inspector/layerEdit';
 import { useDraftCount } from '../../inspector/links/formulaDrafts';
 import { linkedCount } from '../../inspector/links/linkModel';
 
-export const LinkedBadge: React.FC<{ verbose?: boolean }> = ({ verbose = false }) => {
+export const LinkedBadge: React.FC<{ verbose?: boolean; errorsOnly?: boolean }> = ({
+  verbose = false,
+  errorsOnly = false,
+}) => {
   const count = useDocumentSlice(linkedCount);
   const errors = useDraftCount('prop:');
-  if (count === 0 && errors === 0) return null;
+  if (errors === 0 && (count === 0 || errorsOnly)) return null;
   const title =
     errors > 0
       ? `${errors} formula${errors === 1 ? ' has an error' : 's have errors'}`

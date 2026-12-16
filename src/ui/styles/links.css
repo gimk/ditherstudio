@@ -132,6 +132,33 @@
   position: relative;
 }
 
+/* The key to the green marks, at the top of the Drive page. */
+.drive-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+.drive-legend strong {
+  color: var(--color-accent);
+  font-weight: var(--weight-strong);
+}
+
+.drive-legend-bar {
+  flex-shrink: 0;
+  width: var(--size-indicator);
+  height: var(--space-4);
+  background-color: var(--color-accent);
+}
+
+.drive-legend-icon {
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
+
 /* The edge marker: a bar in the panel gutter, beside the label. It is the one
    cue that says "this value is not fixed". */
 .drive-row::before {
@@ -330,8 +357,9 @@
   font-size: var(--text-sm);
 }
 
-.rl-unlink-btn:hover {
-  color: var(--color-text);
+.rl-unlink-btn:hover,
+.rl-unlink-btn:focus-visible {
+  color: var(--color-danger);
 }
 
 /* ==========================================================================

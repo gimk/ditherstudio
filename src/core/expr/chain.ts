@@ -654,6 +654,28 @@ export function chainSteps(chain: Chain): Step[] {
   return out;
 }
 
+/**
+ * `next` with the step uids of `prev` carried over, so a re-read chain keeps the
+ * same React keys and the cards keep their open panels and focus.
+ *
+ * A step takes the uid of the step at the same position in `prev` when both
+ * have the same kind; combinations do the same inside their `other` chain.
+ * Steps with no match keep their own new uid.
+ */
+export function keepUids(prev: Chain, next: Chain): Chain {
+  return {
+    ...next,
+    steps: next.steps.map((step, index) => {
+      const old = prev.steps[index];
+      if (!old || old.kind !== step.kind) return step;
+      if (step.kind === 'combine' && old.kind === 'combine') {
+        return { ...step, uid: old.uid, other: keepUids(old.other, step.other) };
+      }
+      return { ...step, uid: old.uid };
+    }),
+  };
+}
+
 /** The step with this uid, wherever it sits, or undefined. */
 export function findStep(chain: Chain, uid: string): Step | undefined {
   return findStepIn(chain, uid);

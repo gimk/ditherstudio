@@ -35,7 +35,7 @@ const DockButton: React.FC<{ item: DockItem }> = ({ item }) => {
       onClick={() => togglePopover(item.id)}
     >
       {item.label}
-      {item.id === 'drive' && <LinkedBadge />}
+      {item.id === 'drive' && <LinkedBadge errorsOnly />}
       <span className="cf-key">{item.key}</span>
     </button>
   );

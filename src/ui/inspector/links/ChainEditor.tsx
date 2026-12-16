@@ -5,11 +5,12 @@
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Code2, Pin } from 'lucide-react';
+import { Code2, Trash2 } from 'lucide-react';
 
 import type { Expr, PropertyId } from '../../../core/document/types';
+import type { Chain } from '../../../core/expr/chainTypes';
 import { isCustomLink } from '../../../core/expr/chainTypes';
-import { fromChain, toChain } from '../../../core/expr/chain';
+import { fromChain, keepUids, toChain } from '../../../core/expr/chain';
 import { printFormula } from '../../../core/expr/formula';
 import type { FieldSummary } from '../../../engine/inspectTypes';
 import { useInspection } from '../../layout/engineContext';
@@ -58,7 +59,16 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [lastInserted, setLastInserted] = useState<string | null>(null);
 
-  const view = useMemo(() => toChain(expr), [expr]);
+  // Each edit writes an expression and reads it back as a chain. Reading gives
+  // fresh step uids, and the cards are keyed by uid: without the old uids every
+  // edit would mount new cards and close their panels (the curve, for example).
+  const lastChain = useRef<Chain | null>(null);
+  const view = useMemo(() => {
+    const fresh = toChain(expr);
+    if (isCustomLink(fresh) || !lastChain.current) return fresh;
+    return keepUids(lastChain.current, fresh);
+  }, [expr]);
+  if (!isCustomLink(view)) lastChain.current = view;
   const custom = isCustomLink(view);
   const plan = useMemo(() => (custom ? null : planInspection(view)), [custom, view]);
   const inspectExprs = useMemo(() => (plan ? plan.exprs : [expr]), [plan, expr]);
@@ -183,7 +193,10 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
               chain={view}
               columnId="top"
               depth={0}
-              onChange={(nextChain, opts) => onCommit(fromChain(nextChain), opts)}
+              onChange={(nextChain, opts) => {
+                lastChain.current = nextChain;
+                onCommit(fromChain(nextChain), opts);
+              }}
             />
           )}
         </ChainEditorProvider>
@@ -206,10 +219,10 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
           <button
             type="button"
             className="rl-unlink-btn"
-            title="Stop following the image and go back to the value this had before"
+            title="Remove the link and go back to the fixed value this had before"
             onClick={onUnlink}
           >
-            <Pin size={12} aria-hidden /> Stop linking, use a fixed value
+            <Trash2 size={12} aria-hidden /> Remove link
           </button>
         </div>
       )}
