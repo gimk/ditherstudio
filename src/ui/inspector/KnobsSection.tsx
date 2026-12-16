@@ -12,7 +12,8 @@ import { CollapsibleSection } from '../widgets/CollapsibleSection';
 import { NumberInput, PrecisionSlider } from '../widgets/controlPrimitives';
 import { Hint, useGestureEnd } from './controlKit';
 import { useDocumentSlice, useUpdateProject } from './layerEdit';
-import { deleteKnob, uniqueKnobName } from './links/linkModel';
+import { deleteKnob, knobUsage, uniqueKnobName } from './links/linkModel';
+import { propertyLabel } from './PropertiesSection';
 
 function knobStep(min: number, max: number): number {
   const span = Math.abs(max - min);
@@ -24,9 +25,11 @@ function knobStep(min: number, max: number): number {
 const KnobRow: React.FC<{
   knob: Knob;
   knobs: readonly Knob[];
+  /** What reads this knob, in words: "Size, Rotation, Ink". */
+  usedBy: string[];
   onPatch: (patch: Partial<Knob>, coalesceKey?: string) => void;
   onDelete: () => void;
-}> = ({ knob, knobs, onPatch, onDelete }) => {
+}> = ({ knob, knobs, usedBy, onPatch, onDelete }) => {
   const gesture = useGestureEnd();
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(knob.name);
@@ -117,6 +120,9 @@ const KnobRow: React.FC<{
           ⋯
         </button>
       </div>
+      <p className={`rl-knob-usage${usedBy.length === 0 ? ' is-unused' : ''}`}>
+        {usedBy.length > 0 ? `Moves ${usedBy.join(', ')}` : 'Not used by any link yet'}
+      </p>
 
       {menuOpen && (
         <div
@@ -163,6 +169,7 @@ const KnobRow: React.FC<{
 /** The knob sliders, without a frame. Knobs appear here when a link or formula creates one. */
 export const KnobsControls: React.FC = () => {
   const knobs = useDocumentSlice((project) => project.knobs);
+  const project = useDocumentSlice((current) => current);
   const update = useUpdateProject();
 
   if (knobs.length === 0) {
@@ -176,6 +183,10 @@ export const KnobsControls: React.FC = () => {
           key={knob.id}
           knob={knob}
           knobs={knobs}
+          usedBy={(() => {
+            const usage = knobUsage(project, knob.id);
+            return [...usage.props.map(propertyLabel), ...usage.channels];
+          })()}
           onPatch={(patch, coalesceKey) =>
             update(
               (project) => ({

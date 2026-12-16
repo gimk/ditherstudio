@@ -6,7 +6,7 @@ import type { PropertyId } from '../../../core/document/types';
 import { ChannelsControls } from '../ChannelsSection';
 import { KnobsControls } from '../KnobsSection';
 import { PropertyRows } from '../PropertiesSection';
-import { useLayer } from '../layerEdit';
+import { useDocumentSlice, useLayer } from '../layerEdit';
 import { useOpenEditor } from '../links/chainContext';
 import { openSheet } from '../../layout/canvasFirst/uiState';
 import { More } from './More';
@@ -36,6 +36,10 @@ const OUTLINE_PROPS: readonly PropertyId[] = ['strokeWidth', 'strokeColor'];
 export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
   const layer = useLayer();
   const { openKey } = useOpenEditor();
+  const knobCount = useDocumentSlice((project) => project.knobs.length);
+  const channelCount = useDocumentSlice((project) => project.channels.length);
+  // A closed Outline section still says when something inside follows the image.
+  const outlineLinked = OUTLINE_PROPS.filter((id) => layer.props[id]?.kind === 'link').length;
 
   // A link editor is too large for a popover: opening one moves to the sheet,
   // which keeps the same open key and so shows the editor open.
@@ -47,7 +51,7 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
     return (
       <div className="step-page">
         <div className="step-main">
-          <PropertyRows props={MAIN_PROPS} />
+          <PropertyRows props={MAIN_PROPS} compact />
         </div>
       </div>
     );
@@ -55,26 +59,27 @@ export const DriveStep: React.FC<DriveStepProps> = ({ compact = false }) => {
 
   return (
     <div className="step-page">
-      <p className="step-intro">
-        Link what the image shows to what each cell draws. Click a link to edit its steps; hover a
-        step to preview it.
-      </p>
+      <p className="step-intro">Fix a value, or link it to the image so each cell gets its own.</p>
 
       <div className="step-main">
         <PropertyRows props={MAIN_PROPS} />
       </div>
 
       {layer.content.type === 'shape' && (
-        <More label="Outline" summary="stroke width and colour" persistKey="drive-outline">
+        <More
+          label="Outline"
+          summary={outlineLinked > 0 ? `${outlineLinked} linked` : 'stroke width and colour'}
+          persistKey="drive-outline"
+        >
           <PropertyRows props={OUTLINE_PROPS} />
         </More>
       )}
 
-      <More label="Knobs" summary="sliders shared by your formulas" persistKey="drive-knobs">
+      <More label="Knobs" summary="sliders shared by your links" count={knobCount} persistKey="drive-knobs">
         <KnobsControls />
       </More>
 
-      <More label="Custom channels" summary="named formulas" persistKey="drive-channels">
+      <More label="Custom channels" summary="named formulas" count={channelCount} persistKey="drive-channels">
         <ChannelsControls />
       </More>
     </div>

@@ -24,7 +24,7 @@ import {
 import { DeferredColorInput, NumberInput } from '../../widgets/controlPrimitives';
 import { colorToHex, hexToColor } from '../colorHex';
 import { CardFrame } from './CardFrame';
-import { OUTPUT_KEY } from './linkModel';
+import { OUTPUT_KEY, SOURCE_KEY, formatNumber, resolveParam } from './linkModel';
 import { useChainEditor, type ChainChange } from './chainContext';
 import { ParamControl } from './ParamControl';
 
@@ -66,32 +66,45 @@ export const OutputCard: React.FC<{ chain: Chain; onChange: ChainChange }> = ({
       knobs: editor.knobs,
       slider: false,
       bare: true,
+      unit: spec.unit || undefined,
     } as const;
+    // The finished values sit outside 0–1, where the bins cannot hold them, so the
+    // card shows what goes in (0–1) with its ends labelled in what comes out.
+    const inputKey = chain.steps.length > 0 ? chain.steps[chain.steps.length - 1].uid : SOURCE_KEY;
+    const ends: [string, string] = [
+      `${formatNumber(resolveParam(output.lo, editor.knobs))}${spec.unit}`,
+      `${formatNumber(resolveParam(output.hi, editor.knobs))}${spec.unit}`,
+    ];
     return (
       <CardFrame
         cardKey={OUTPUT_KEY}
         className="rl-output"
         icon={<ArrowRightToLine size={13} aria-hidden />}
-        title={`Output ${spec.label.toLowerCase()}`}
+        title={`${spec.label} range`}
+        histogramKey={inputKey}
+        axis={ends}
       >
-        <div className="rl-pair">
-          <span className="rl-param-label">0 →</span>
-          <ParamControl
-            {...common}
-            label={`${spec.label} at 0`}
-            value={output.lo}
-            coalesceKey="chain.out.lo"
-            onSet={(lo, opts) => onChange({ ...chain, output: { ...output, lo } }, opts)}
-          />
-          <span className="rl-arrow">1 →</span>
-          <ParamControl
-            {...common}
-            label={`${spec.label} at 1`}
-            value={output.hi}
-            coalesceKey="chain.out.hi"
-            onSet={(hi, opts) => onChange({ ...chain, output: { ...output, hi } }, opts)}
-          />
-          {spec.unit && <span className="rl-unit">{spec.unit}</span>}
+        <div className="rl-out-grid">
+          <div className="rl-out-field">
+            <span className="rl-out-label">At 0</span>
+            <ParamControl
+              {...common}
+              label={`${spec.label} at 0`}
+              value={output.lo}
+              coalesceKey="chain.out.lo"
+              onSet={(lo, opts) => onChange({ ...chain, output: { ...output, lo } }, opts)}
+            />
+          </div>
+          <div className="rl-out-field">
+            <span className="rl-out-label">At 1</span>
+            <ParamControl
+              {...common}
+              label={`${spec.label} at 1`}
+              value={output.hi}
+              coalesceKey="chain.out.hi"
+              onSet={(hi, opts) => onChange({ ...chain, output: { ...output, hi } }, opts)}
+            />
+          </div>
         </div>
       </CardFrame>
     );

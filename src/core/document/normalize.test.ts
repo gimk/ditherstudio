@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDefaultLayer, createDefaultProject } from './defaults';
-import { MIGRATIONS, normalizeLevels, normalizeProject } from './normalize';
+import { MIGRATIONS, normalizeLevels, normalizeProject, normalizeProps } from './normalize';
 
 describe('normalizeProject', () => {
   it('gives the default project for non-objects', () => {
@@ -353,5 +353,23 @@ describe('normalizeProject', () => {
       expect(() => normalizeProject(input)).not.toThrow();
       expect(normalizeProject(input).layers.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('normalizeProps', () => {
+  it('keeps the value a link restores, and drops a malformed one', () => {
+    const expr = { op: 'channel', id: 'darkness' };
+    const props = normalizeProps({
+      size: { kind: 'link', expr, restore: 0.8 },
+      color: { kind: 'link', expr: { op: 'channel', id: 'color' }, restore: { r: 1, g: 0, b: 0, a: 1 } },
+      rotation: { kind: 'link', expr, restore: 'nope' },
+    });
+    expect(props.size).toEqual({ kind: 'link', expr, restore: 0.8 });
+    expect(props.color).toEqual({
+      kind: 'link',
+      expr: { op: 'channel', id: 'color' },
+      restore: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(props.rotation).toEqual({ kind: 'link', expr });
   });
 });

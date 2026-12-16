@@ -19,6 +19,7 @@ import {
   wantsCompletions,
 } from './formulaState';
 import type { NameLookup } from './linkModel';
+import { getFormulaDraft, setFormulaDraft } from './formulaDrafts';
 
 export const FormulaEditor: React.FC<{
   expr: Expr;
@@ -26,12 +27,18 @@ export const FormulaEditor: React.FC<{
   names: NameLookup;
   onCommit: (expr: Expr) => void;
   onValidChange?: (valid: boolean) => void;
-}> = ({ expr, target, names, onCommit, onValidChange }) => {
+  /** Where broken text is kept when the editor closes (see formulaDrafts). */
+  draftKey?: string;
+}> = ({ expr, target, names, onCommit, onValidChange, draftKey }) => {
   const printed = useMemo(() => printFormula(expr, names), [expr, names]);
   const currentKey = useMemo(() => exprKey(expr), [expr]);
 
-  const [text, setText] = useState(printed);
-  const [cursor, setCursor] = useState(printed.length);
+  // Reopening over a broken draft brings the draft back, not the stored formula.
+  const [text, setText] = useState(() => {
+    const draft = draftKey ? getFormulaDraft(draftKey) : null;
+    return draft && draft.base === currentKey ? draft.text : printed;
+  });
+  const [cursor, setCursor] = useState(text.length);
   const [popupOpen, setPopupOpen] = useState(false);
   const [popupIndex, setPopupIndex] = useState(0);
 
@@ -45,8 +52,9 @@ export const FormulaEditor: React.FC<{
     if (currentKey !== lastSyncedKey.current) {
       lastSyncedKey.current = currentKey;
       setText(printed);
+      if (draftKey) setFormulaDraft(draftKey, null);
     }
-  }, [currentKey, printed]);
+  }, [currentKey, printed, draftKey]);
 
   useLayoutEffect(() => {
     const pos = pendingCursor.current;
@@ -62,6 +70,24 @@ export const FormulaEditor: React.FC<{
   useEffect(() => {
     onValidChange?.(status.ok);
   }, [status.ok, onValidChange]);
+
+  // Keep broken text outside the editor, so the row can show it after closing.
+  useEffect(() => {
+    if (!draftKey) return;
+    if (status.ok) setFormulaDraft(draftKey, null);
+    else
+      setFormulaDraft(draftKey, {
+        text,
+        message: (status.errors[0]?.message ?? 'The formula has an error.').replace(/\*/g, ''),
+        base: currentKey,
+      });
+  }, [draftKey, status, text, currentKey]);
+
+  const discard = (): void => {
+    setText(printed);
+    setPopupOpen(false);
+    if (draftKey) setFormulaDraft(draftKey, null);
+  };
 
   const items = useMemo(
     () => (popupOpen ? completions(text, cursor, names) : []),
@@ -236,8 +262,18 @@ export const FormulaEditor: React.FC<{
             ? isDirty
               ? 'Cmd/Ctrl+Enter or blur to apply'
               : 'Valid formula'
-            : 'Invalid — keeping last valid expression'}
+            : 'Not applied: the link keeps its last working formula'}
         </span>
+        {!status.ok && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={discard}
+          >
+            Discard changes
+          </button>
+        )}
         {isDirty && (
           <button
             type="button"

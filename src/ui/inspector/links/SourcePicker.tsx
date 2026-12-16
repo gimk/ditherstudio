@@ -43,7 +43,7 @@ export function sourceItems(opts: {
       active: key === currentKey,
       disabledReason:
         isColor && !opts.colorAllowed
-          ? 'A number cannot read a color directly. Link the Color property instead.'
+          ? 'Gives a colour, so it can only drive Color. For a number, pick Brightness, Red or Hue.'
           : undefined,
     });
   }

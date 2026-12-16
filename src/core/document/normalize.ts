@@ -389,7 +389,11 @@ function normalizePropValue(input: unknown): PropValue | null {
   }
   if (input.kind === 'link') {
     const expr = normalizeExpr(input.expr);
-    return expr ? { kind: 'link', expr } : null;
+    if (!expr) return null;
+    const r = input.restore;
+    if (typeof r === 'number' && Number.isFinite(r)) return { kind: 'link', expr, restore: r };
+    if (isObj(r)) return { kind: 'link', expr, restore: color(r, WHITE) };
+    return { kind: 'link', expr };
   }
   return null;
 }

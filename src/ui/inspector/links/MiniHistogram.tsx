@@ -22,10 +22,12 @@ export function histogramBars(histogram: ArrayLike<number>): number[] {
   return out;
 }
 
-export const MiniHistogram: React.FC<{ summary?: FieldSummary; dim?: boolean }> = ({
-  summary,
-  dim = false,
-}) => {
+export const MiniHistogram: React.FC<{
+  summary?: FieldSummary;
+  dim?: boolean;
+  /** Labels for the two ends: what 0 and 1 stand for. */
+  axis?: [string, string];
+}> = ({ summary, dim = false, axis }) => {
   const bars = summary ? histogramBars(summary.histogram) : [];
   const count = bars.length || 64;
   const path = bars
@@ -39,7 +41,7 @@ export const MiniHistogram: React.FC<{ summary?: FieldSummary; dim?: boolean }> 
     ? `${summary.kind === 'color' ? 'Brightness of the colors' : 'Values'}: ${formatNumber(summary.min)} to ${formatNumber(summary.max)}, mean ${formatNumber(summary.mean)}`
     : 'Waiting for values';
 
-  return (
+  const chart = (
     <svg
       className={`rl-hist${dim ? ' is-dim' : ''}${summary ? '' : ' is-empty'}`}
       viewBox={`0 0 ${count} ${HEIGHT}`}
@@ -51,5 +53,15 @@ export const MiniHistogram: React.FC<{ summary?: FieldSummary; dim?: boolean }> 
       <line className="rl-hist-base" x1="0" y1={HEIGHT - 0.5} x2={count} y2={HEIGHT - 0.5} />
       <path className="rl-hist-bars" d={path} />
     </svg>
+  );
+  if (!axis) return chart;
+  return (
+    <div className="rl-hist-wrap">
+      {chart}
+      <div className="rl-hist-axis" aria-hidden>
+        <span>{axis[0]}</span>
+        <span>{axis[1]}</span>
+      </div>
+    </div>
   );
 };

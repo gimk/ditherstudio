@@ -11,6 +11,10 @@ import {
   makeKnob,
   planInspection,
   summaryText,
+  rangeText,
+  formulaInputs,
+  knobUsage,
+  linkedCount,
   uniqueKnobName,
   type NameLookup,
 } from './linkModel';
@@ -34,7 +38,7 @@ describe('linkModel summary', () => {
       output: { kind: 'range', lo: 0, hi: 1.2 },
     };
     const segments = chainSummary(chain, EMPTY_NAMES, '×');
-    expect(summaryText(segments)).toBe('Darkness → Invert → Dither 4 → 0 … 1.2×');
+    expect(summaryText(segments)).toBe('Darkness · Invert · Dither 4 · 0–1.2×');
   });
 
   it('marks disabled steps and shows knob names', () => {
@@ -63,7 +67,7 @@ describe('linkModel summary', () => {
     const segments = chainSummary(chain, names);
     expect(segments[1].disabled).toBe(true);
     expect(summaryText(segments)).toBe(
-      'Brightness → Invert → × Saturation → Steps Levels → 0 … 1',
+      'Brightness · Invert · × Saturation · Steps Levels · 0–1',
     );
   });
 });
@@ -173,6 +177,36 @@ describe('linkModel sources & inspection', () => {
     expect(summary[summary.length - 1].text).toBe('palette 2');
   });
 
+  it('writes ranges in units and flags reversed ones', () => {
+    expect(rangeText(0, 1.42, '×', [])).toEqual({ text: '0–1.42×', reversed: false });
+    expect(rangeText(-180, 180, '°', [])).toEqual({ text: '−180 – 180°', reversed: false });
+    expect(rangeText(1.42, 0, '×', [])).toEqual({ text: '1.42 → 0×', reversed: true });
+    const knobs = [{ id: 'k', name: 'Big', value: 2, min: 0, max: 4 }];
+    expect(rangeText(0, { op: 'knob', id: 'k' }, '×', knobs)).toEqual({
+      text: '0–2×',
+      reversed: false,
+    });
+  });
+
+  it('lists the inputs a formula reads, once each', () => {
+    const names: NameLookup = {
+      derived: [{ id: 'd1', name: 'Ink', expr: { op: 'num', value: 0 } }],
+      knobs: [{ id: 'k1', name: 'Amount', value: 1, min: 0, max: 2 }],
+    };
+    const expr = {
+      op: 'binary',
+      operator: '*',
+      a: { op: 'channel', id: 'darkness' },
+      b: {
+        op: 'binary',
+        operator: '+',
+        a: { op: 'derived', id: 'd1' },
+        b: { op: 'binary', operator: '*', a: { op: 'knob', id: 'k1' }, b: { op: 'channel', id: 'darkness' } },
+      },
+    } as const;
+    expect(formulaInputs(expr as never, names)).toEqual(['Darkness', 'Ink', 'Amount']);
+  });
+
   it('plans inspection keys for top chain and combine sub-chain and deduplicates errors', () => {
     const chain: Chain = {
       source: { kind: 'channel', id: 'darkness' },
@@ -197,5 +231,27 @@ describe('linkModel sources & inspection', () => {
     const errs = [null, 'Missing channel', 'Missing channel', null, null];
     expect(errorForCard(errs, 1)).toBe('Missing channel');
     expect(errorForCard(errs, 2)).toBeNull();
+  });
+});
+
+describe('usage', () => {
+  it('finds a knob in args and in step params, and counts links', () => {
+    const project = createDefaultProject();
+    project.knobs = [{ id: 'k1', name: 'Levels', value: 4, min: 2, max: 8 }];
+    project.channels = [
+      {
+        id: 'd1',
+        name: 'Ink',
+        expr: { op: 'call', fn: 'steps', args: [{ op: 'channel', id: 'darkness' }], params: { n: { op: 'knob', id: 'k1' } } },
+      },
+    ];
+    project.layers[0].props = {
+      ...project.layers[0].props,
+      size: { kind: 'link', expr: { op: 'binary', operator: '*', a: { op: 'channel', id: 'darkness' }, b: { op: 'knob', id: 'k1' } } },
+      rotation: { kind: 'const', value: 10 },
+    };
+    expect(knobUsage(project, 'k1')).toEqual({ props: ['size'], channels: ['Ink'] });
+    expect(knobUsage(project, 'nope')).toEqual({ props: [], channels: [] });
+    expect(linkedCount(project)).toBe(Object.values(project.layers[0].props).filter((v) => v?.kind === 'link').length);
   });
 });

@@ -14,7 +14,7 @@ export interface PickerItem {
   name: string;
   description: string;
   icon?: React.ReactNode;
-  /** Shows the item dimmed and refuses the pick. The reason is the tooltip. */
+  /** Shows the item dimmed and refuses the pick. The reason replaces the description. */
   disabledReason?: string;
   active?: boolean;
 }
@@ -148,7 +148,9 @@ export const PickerList: React.FC<{
                 {item.icon && <span className="rl-picker-icon">{item.icon}</span>}
                 <span className="rl-picker-text">
                   <span className="rl-picker-name">{item.name}</span>
-                  <span className="rl-picker-desc">{item.description}</span>
+                  <span className={`rl-picker-desc${item.disabledReason ? ' is-reason' : ''}`}>
+                    {item.disabledReason ?? item.description}
+                  </span>
                 </span>
               </button>
             ))}

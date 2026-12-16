@@ -33,8 +33,12 @@ export const NumberInput: React.FC<{
   max?: number;
   step?: number;
   disabled?: boolean;
+  /** Shown inside the field, after the number: ×, °, px. */
+  unit?: string;
+  /** Accessible name, when no visible label is tied to the field. */
+  ariaLabel?: string;
   onChange: (val: number) => void;
-}> = ({ value, min = -100, max = 100, step = 1, disabled = false, onChange }) => {
+}> = ({ value, min = -100, max = 100, step = 1, disabled = false, unit, ariaLabel, onChange }) => {
   const [text, setText] = useState<string>(value.toString());
   const [isFocused, setIsFocused] = useState<boolean>(false);
 
@@ -85,7 +89,7 @@ export const NumberInput: React.FC<{
     }
   };
 
-  return (
+  const input = (
     <input
       type="number"
       className={`number-input number-input-sm${disabled ? ' control-disabled' : ''}`}
@@ -94,11 +98,21 @@ export const NumberInput: React.FC<{
       max={max}
       step={step}
       value={text}
+      aria-label={ariaLabel}
       onFocus={() => !disabled && setIsFocused(true)}
       onChange={handleChange}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
     />
+  );
+  if (!unit) return input;
+  return (
+    <span className={`number-field${disabled ? ' control-disabled' : ''}`}>
+      {input}
+      <span className="number-unit" aria-hidden>
+        {unit}
+      </span>
+    </span>
   );
 };
 
@@ -126,6 +140,8 @@ export const PrecisionSlider: React.FC<{
   /** Snap-back target for a double-click on the track. Omit to disable. */
   resetTo?: number;
   disabled?: boolean;
+  /** Shown inside the number field. */
+  unit?: string;
   onChange: (val: number) => void;
 }> = ({
   value,
@@ -136,6 +152,7 @@ export const PrecisionSlider: React.FC<{
   step = 0.1,
   resetTo,
   disabled = false,
+  unit,
   onChange,
 }) => {
   const lo = hardMin ?? sliderMin;
@@ -178,6 +195,7 @@ export const PrecisionSlider: React.FC<{
         max={hi}
         step={step}
         disabled={disabled}
+        unit={unit}
         onChange={onChange}
       />
     </div>

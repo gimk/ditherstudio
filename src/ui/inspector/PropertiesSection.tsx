@@ -11,19 +11,32 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Link2 } from 'lucide-react';
+import {
+  Link2,
+  PanelRight,
+  Pencil,
+  Pin,
+  RotateCcw,
+  SlidersHorizontal,
+  TriangleAlert,
+} from 'lucide-react';
 
 import { CollapsibleSection } from '../widgets/CollapsibleSection';
 import type { Color, Expr, Layer, PropertyId, PropValue, ShapeKind } from '../../core/document/types';
-import { defaultChainFor, fromChain } from '../../core/expr/chain';
-import type { ChainSource } from '../../core/expr/chainTypes';
+import { defaultChainFor, fromChain, toChain } from '../../core/expr/chain';
+import { isCustomLink, type ChainSource } from '../../core/expr/chainTypes';
+import { exprKey } from '../../core/expr/evaluate';
 import { WHITE } from '../../core/expr/links';
-import { ColorRow, Hint, SliderRow } from './controlKit';
-import { useDocumentSlice, useLayer, useUpdateLayer, useUpdateProject } from './layerEdit';
+import { DeferredColorInput, PrecisionSlider } from '../widgets/controlPrimitives';
+import { Menu, type MenuItem } from '../widgets/Menu';
+import { colorToHex, hexToColor } from './colorHex';
+import { Hint, useGestureEnd } from './controlKit';
+import { useDocumentSlice, useLayer, useUpdateProject } from './layerEdit';
 import { ChainEditor } from './links/ChainEditor';
 import { useOpenEditor, type WriteOpts } from './links/chainContext';
+import { setFormulaDraft, useFormulaDraft } from './links/formulaDrafts';
 import { LinkSummary } from './links/LinkSummary';
-import type { NameLookup, OutputSpec } from './links/linkModel';
+import { changeSource, formatNumber, type NameLookup, type OutputSpec } from './links/linkModel';
 import { SourcePicker } from './links/SourcePicker';
 
 interface PropDef {
@@ -248,32 +261,72 @@ const DEFAULT_CONST: Record<string, number | Color> = {
   tintAmount: 0,
 };
 
-const LinkButton: React.FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => (
-  <button type="button" className="btn btn-sm rework-icon-btn" title={title} onClick={onClick}>
-    <Link2 size={12} />
-  </button>
-);
+/** A property's row name, for lists elsewhere ("Used by Size, Rotation"). */
+export function propertyLabel(id: PropertyId): string {
+  return DEFS.find((def) => def.prop === id)?.label ?? id;
+}
+
+/** Two values the same to the eye: numbers to 1e-9, colours channel by channel. */
+function sameValue(a: number | Color | boolean, b: number | Color): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-9;
+  if (typeof a === 'object' && typeof b === 'object') {
+    return (
+      Math.abs(a.r - b.r) < 1e-4 &&
+      Math.abs(a.g - b.g) < 1e-4 &&
+      Math.abs(a.b - b.b) < 1e-4 &&
+      Math.abs(a.a - b.a) < 1e-4
+    );
+  }
+  return false;
+}
+
+function valueText(value: number | Color, unit: string): string {
+  return typeof value === 'number' ? `${formatNumber(value)}${unit}` : colorToHex(value);
+}
+
+/**
+ * What a row is doing, in one word. Every visual cue of the row (the edge
+ * marker, the label, the value area, the state button) is derived from this.
+ */
+export type RowState = 'default' | 'changed' | 'linked' | 'knob' | 'error';
 
 const PropertyRow: React.FC<{
   def: PropDef;
   names: NameLookup;
   label: string;
-  /** Shown as a tooltip on the row, so the hint is there without taking space. */
   hint: string;
+  /** The row is pointed at or focused: the list's help line shows its hint. */
+  onActivate: () => void;
   /** The value the row shows when nothing sets the property. */
   fallback: number | Color;
-}> = ({ def, names, label, hint, fallback }) => {
+  /** In the popover: the link editor opens in the side panel. */
+  compact: boolean;
+}> = ({ def, names, label, hint, fallback, compact, onActivate }) => {
   const layer = useLayer();
-  const updateLayer = useUpdateLayer();
   const updateProject = useUpdateProject();
+  const gesture = useGestureEnd();
   const { openKey, setOpenKey } = useOpenEditor();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const editorKey = `prop:${def.prop}`;
   const expanded = openKey === editorKey;
 
   const value: PropValue | undefined = layer.props[def.prop];
   const expr: Expr | null = value && value.kind === 'link' ? value.expr : null;
+  const view = useMemo(() => (expr ? toChain(expr) : null), [expr]);
+  const draft = useFormulaDraft(editorKey);
+  const draftError = expr && draft && draft.base === exprKey(expr) ? draft.message : null;
+
+  let state: RowState;
+  if (expr) {
+    if (draftError) state = 'error';
+    else if (view && !isCustomLink(view) && view.source.kind === 'knob' && view.steps.length === 0)
+      state = 'knob';
+    else state = 'linked';
+  } else {
+    state = value && value.kind === 'const' && !sameValue(value.value, fallback) ? 'changed' : 'default';
+  }
 
   const spec: OutputSpec | null = useMemo(
     () =>
@@ -291,17 +344,8 @@ const PropertyRow: React.FC<{
     [def, label],
   );
 
-  const setConstant = (next: number | Color, coalesceKey?: string): void => {
-    updateLayer(
-      (current) => ({
-        ...current,
-        props: { ...current.props, [def.prop]: { kind: 'const', value: next } },
-      }),
-      coalesceKey ? { coalesceKey } : undefined,
-    );
-  };
-
-  const commitLink = (next: Expr | null, opts?: WriteOpts): void => {
+  /** Write the property, or remove it (null) so the content default applies. */
+  const writeProp = (next: PropValue | null, opts?: WriteOpts): void => {
     updateProject(
       (project) => ({
         ...project,
@@ -310,7 +354,7 @@ const PropertyRow: React.FC<{
           if (index !== 0) return entry;
           const props = { ...entry.props };
           if (next === null) delete props[def.prop];
-          else props[def.prop] = { kind: 'link', expr: next };
+          else props[def.prop] = next;
           return { ...entry, props };
         }),
       }),
@@ -318,80 +362,199 @@ const PropertyRow: React.FC<{
     );
   };
 
-  const onPickSource = (source: ChainSource): void => {
-    setPickerOpen(false);
-    commitLink(fromChain(defaultChainFor(def.prop, source)));
+  const restore = value && value.kind === 'link' ? value.restore : undefined;
+
+  /** A new expression for the link, keeping the value to come back to. */
+  const commitLink = (next: Expr, opts?: WriteOpts): void =>
+    writeProp(restore !== undefined ? { kind: 'link', expr: next, restore } : { kind: 'link', expr: next }, opts);
+
+  const setConstant = (next: number | Color): void =>
+    writeProp({ kind: 'const', value: next }, { coalesceKey: `prop.${def.prop}` });
+
+  const goFixed = (): void => {
+    if (expanded) setOpenKey(null);
+    setFormulaDraft(editorKey, null);
+    writeProp(restore !== undefined ? { kind: 'const', value: restore } : null);
   };
 
-  if (!expr) {
-    const constant = value && value.kind === 'const' ? value.value : fallback;
-    const linkButton = (
-      <LinkButton
-        title={`Drive ${label.toLowerCase()} from a source`}
-        onClick={() => setPickerOpen((open) => !open)}
+  const onPickSource = (source: ChainSource): void => {
+    setPickerOpen(false);
+    if (view && !isCustomLink(view)) {
+      commitLink(fromChain(changeSource(def.prop, view, source)));
+      return;
+    }
+    if (expr) {
+      commitLink(fromChain(defaultChainFor(def.prop, source)));
+      return;
+    }
+    // Linking: remember the fixed value, so "Use a fixed value" brings it back.
+    const fixed = value && value.kind === 'const' && typeof value.value !== 'boolean' ? value.value : undefined;
+    const linkExpr = fromChain(defaultChainFor(def.prop, source));
+    writeProp(fixed !== undefined ? { kind: 'link', expr: linkExpr, restore: fixed } : { kind: 'link', expr: linkExpr });
+    if (!compact) setOpenKey(editorKey);
+  };
+
+  const toggleEditor = (): void => setOpenKey(expanded ? null : editorKey);
+
+  const constant = value && value.kind === 'const' ? value.value : fallback;
+
+  let valueArea: React.ReactNode;
+  if (expr) {
+    valueArea = (
+      <LinkSummary
+        expr={expr}
+        names={names}
+        unit={def.unit}
+        expanded={expanded}
+        opensSheet={compact}
+        error={draftError}
+        onToggle={toggleEditor}
       />
     );
-    return (
-      <div className="rework-prop" title={hint}>
-        {def.kind === 'color' ? (
-          <ColorRow
-            label={label}
-            value={typeof constant === 'object' ? constant : (fallback as Color)}
-            right={linkButton}
-            onChange={(color) => setConstant(color, `prop.${def.prop}`)}
-          />
-        ) : (
-          <SliderRow
-            label={label}
-            value={typeof constant === 'number' ? constant : 1}
-            min={def.min}
-            max={def.max}
-            hardMin={def.linkMin}
-            hardMax={def.linkMax}
-            step={def.step}
-            resetTo={typeof fallback === 'number' ? fallback : 0}
-            right={linkButton}
-            onChange={(next) => setConstant(next, `prop.${def.prop}`)}
-          />
-        )}
-        {pickerOpen && (
-          <SourcePicker
-            title={`Link ${label.toLowerCase()} to`}
-            colorAllowed={def.kind === 'color'}
-            derived={names.derived}
-            knobs={names.knobs}
-            excludeDerivedIds={[]}
-            onPick={onPickSource}
-            onClose={() => setPickerOpen(false)}
-          />
-        )}
+  } else if (def.kind === 'color') {
+    const color = typeof constant === 'object' ? constant : (fallback as Color);
+    valueArea = (
+      <div className="control-input-wrapper">
+        <DeferredColorInput
+          value={colorToHex(color)}
+          hexFieldWidth="72px"
+          onChange={(hex) => setConstant(hexToColor(hex, color.a))}
+        />
       </div>
+    );
+  } else {
+    valueArea = (
+      <PrecisionSlider
+        value={typeof constant === 'number' ? constant : 1}
+        sliderMin={def.min}
+        sliderMax={def.max}
+        hardMin={def.linkMin}
+        hardMax={def.linkMax}
+        step={def.step}
+        unit={def.unit || undefined}
+        resetTo={typeof fallback === 'number' ? fallback : 0}
+        onChange={setConstant}
+      />
     );
   }
 
+  const lower = label.toLowerCase();
+  let stateButton: React.ReactNode;
+  if (!expr) {
+    stateButton = (
+      <button
+        type="button"
+        className={`drive-state-btn${pickerOpen ? ' is-active' : ''}`}
+        title={`Follow the image: link ${lower} to a source`}
+        aria-label={`Link ${lower} to a source`}
+        aria-expanded={pickerOpen}
+        onClick={() => setPickerOpen((open) => !open)}
+      >
+        <Link2 size={14} />
+      </button>
+    );
+  } else {
+    let icon: React.ReactNode = <Link2 size={14} />;
+    let what = `${label} follows the image`;
+    if (state === 'knob') {
+      icon = <SlidersHorizontal size={14} />;
+      what = `${label} is set by a knob`;
+    } else if (state === 'error') {
+      icon = <TriangleAlert size={14} />;
+      what = `${label}: the formula has an error`;
+    }
+    stateButton = (
+      <button
+        type="button"
+        className={`drive-state-btn is-${state}${menuOpen ? ' is-active' : ''}`}
+        title={`${what}. Click for options.`}
+        aria-label={`${what}. Options`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        {icon}
+      </button>
+    );
+  }
+
+  const menuItems: MenuItem[] = [
+    {
+      label: state === 'error' ? 'Fix the formula' : compact ? 'Edit in the side panel' : expanded ? 'Close the editor' : 'Edit link',
+      icon: compact ? <PanelRight size={12} /> : <Pencil size={12} />,
+      onSelect: toggleEditor,
+    },
+    {
+      label: 'Change source…',
+      icon: <Link2 size={12} />,
+      onSelect: () => setPickerOpen(true),
+    },
+    {
+      label:
+        restore !== undefined
+          ? `Use a fixed value (${valueText(restore, def.unit)})`
+          : `Use a fixed value (default ${valueText(fallback, def.unit)})`,
+      icon: <Pin size={12} />,
+      onSelect: goFixed,
+    },
+  ];
+
+  const labelNode = (
+    <>
+      <span className="drive-label-text">{label}</span>
+      {state === 'changed' && (
+        <button
+          type="button"
+          className="drive-reset"
+          title={`Changed from the default (${valueText(fallback, def.unit)}). Click to reset.`}
+          aria-label={`Reset ${lower} to ${valueText(fallback, def.unit)}`}
+          onClick={() => writeProp(null)}
+        >
+          <RotateCcw size={11} />
+        </button>
+      )}
+    </>
+  );
+
   return (
-    <div className="rework-prop" title={hint}>
-      {/* Linked: the label on its own line, the summary at full width under it. */}
-      <div className="control-row rework-row rl-linked-row">
-        <span className="control-label">{label}</span>
-        <LinkSummary
-          expr={expr}
-          names={names}
-          unit={def.unit}
-          expanded={expanded}
-          onToggle={() => setOpenKey(expanded ? null : editorKey)}
-        />
+    <div
+      className={`rework-prop drive-row is-${state}${expanded ? ' is-open' : ''}`}
+      data-hint={hint}
+      onPointerEnter={onActivate}
+      onFocus={onActivate}
+    >
+      <div className="control-row rework-row drive-row-main" {...gesture}>
+        <span className="control-label drive-label">{labelNode}</span>
+        {valueArea}
+        <span className="drive-state">
+          {stateButton}
+          {menuOpen && <Menu items={menuItems} label={`${label} options`} onClose={() => setMenuOpen(false)} />}
+        </span>
       </div>
-      {expanded && (
+      {draftError && !expanded && (
+        <p className="drive-row-error" role="status">
+          {draftError}
+        </p>
+      )}
+      {pickerOpen && (
+        <SourcePicker
+          title={expr ? `Change what ${lower} follows` : `Link ${lower} to`}
+          colorAllowed={def.kind === 'color'}
+          derived={names.derived}
+          knobs={names.knobs}
+          excludeDerivedIds={[]}
+          onPick={onPickSource}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+      {expanded && expr && !compact && (
         <ChainEditor
           target={def.prop}
           expr={expr}
           spec={spec}
+          draftKey={editorKey}
           onCommit={(nextExpr, opts) => commitLink(nextExpr, opts)}
-          onUnlink={() => {
-            if (expanded) setOpenKey(null);
-            commitLink(null);
-          }}
+          onUnlink={goFixed}
           onClose={() => setOpenKey(null)}
         />
       )}
@@ -438,7 +601,11 @@ function fallbackOf(def: PropDef, content: Layer['content']): number | Color {
  * not apply to the content (Tint on a shape, Stroke on glyphs) is left out, as in the
  * full list. Each row keeps its link behaviour: row → link summary → inline chain editor.
  */
-export const PropertyRows: React.FC<{ props: readonly PropertyId[] }> = ({ props }) => {
+export const PropertyRows: React.FC<{
+  props: readonly PropertyId[];
+  /** In the popover: link editors open in the side panel. */
+  compact?: boolean;
+}> = ({ props, compact = false }) => {
   const layer = useLayer();
   const derived = useDocumentSlice((project) => project.channels);
   const knobs = useDocumentSlice((project) => project.knobs);
@@ -450,6 +617,14 @@ export const PropertyRows: React.FC<{ props: readonly PropertyId[] }> = ({ props
     return def && isShown(def, content) ? [def] : [];
   });
 
+  // One help line under the list, not one per row: it never changes the height of
+  // the rows above it, so nothing moves under the pointer while clicking.
+  const [active, setActive] = useState<PropertyId | null>(null);
+  const activeDef = rows.find((def) => def.prop === active) ?? null;
+  const help = activeDef
+    ? `${labelFor(activeDef, content)}: ${content.type === 'images' && activeDef.imageHint ? activeDef.imageHint : activeDef.hint}`
+    : 'Point at a row to see what it does.';
+
   return (
     <>
       {rows.map((def) => (
@@ -460,8 +635,15 @@ export const PropertyRows: React.FC<{ props: readonly PropertyId[] }> = ({ props
           label={labelFor(def, content)}
           hint={content.type === 'images' && def.imageHint ? def.imageHint : def.hint}
           fallback={fallbackOf(def, content)}
+          compact={compact}
+          onActivate={() => setActive(def.prop)}
         />
       ))}
+      {!compact && rows.length > 0 && (
+        <p className={`drive-help${activeDef ? '' : ' is-idle'}`} aria-live="polite">
+          {help}
+        </p>
+      )}
     </>
   );
 };

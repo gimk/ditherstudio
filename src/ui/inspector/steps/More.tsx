@@ -17,6 +17,8 @@ export interface MoreProps {
   summary?: string;
   /** localStorage key for the open state. */
   persistKey: string;
+  /** A count shown beside the label, open or closed: how many items are inside. */
+  count?: number;
   /** Open on first use. Default false. */
   defaultOpen?: boolean;
   children: React.ReactNode;
@@ -33,7 +35,7 @@ function readOpen(key: string, fallback: boolean): boolean {
   }
 }
 
-export const More: React.FC<MoreProps> = ({ label, summary, persistKey, defaultOpen = false, children }) => {
+export const More: React.FC<MoreProps> = ({ label, summary, persistKey, count, defaultOpen = false, children }) => {
   const [open, setOpen] = useState(() => readOpen(persistKey, defaultOpen));
   const toggle = () => {
     const next = !open;
@@ -48,6 +50,7 @@ export const More: React.FC<MoreProps> = ({ label, summary, persistKey, defaultO
     <section className={`step-more${open ? ' is-open' : ''}`}>
       <button type="button" className="step-more-toggle" aria-expanded={open} onClick={toggle}>
         <span className="step-more-label">{label}</span>
+        {count !== undefined && <span className={`step-more-count${count === 0 ? ' is-zero' : ''}`}>{count}</span>}
         {!open && summary && <span className="step-more-summary">{summary}</span>}
         <ChevronRight size={14} className="step-more-chevron" aria-hidden="true" />
       </button>

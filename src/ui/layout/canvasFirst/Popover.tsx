@@ -14,6 +14,7 @@ import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
 import { LooksGrid } from '../../inspector/RecipeBar';
+import { LinkedBadge } from './LinkedBadge';
 import { SourceQuick } from './SourceViews';
 import { closePopover, openSheet, useShell, type PopoverId } from './uiState';
 
@@ -121,6 +122,7 @@ export const Popover: React.FC = () => {
       <div className="cf-popover-head">
         <span className="cf-popover-title">
           <StepTitle text={TITLES[popover]} />
+          {popover === 'drive' && <LinkedBadge verbose />}
         </span>
         <button type="button" className="cf-icon-btn" aria-label="Close" title="Close (Esc)" onClick={closePopover}>
           <X size={14} />

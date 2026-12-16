@@ -350,7 +350,11 @@ export type ContentType = ContentSpec['type'];
 
 export type PropValue =
   | { kind: 'const'; value: number | Color | boolean }
-  | { kind: 'link'; expr: Expr };
+  /**
+   * `restore` is the fixed value the property had when it was linked, so
+   * "Use a fixed value" brings it back instead of the content default.
+   */
+  | { kind: 'link'; expr: Expr; restore?: number | Color };
 
 /* -------------------------------------------------------------------------- */
 /* Draw order (§4.8)                                                          */

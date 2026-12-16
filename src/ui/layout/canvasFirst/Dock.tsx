@@ -6,6 +6,7 @@
 
 import React from 'react';
 
+import { LinkedBadge } from './LinkedBadge';
 import { togglePopover, useShell, type PopoverId } from './uiState';
 
 interface DockItem {
@@ -34,6 +35,7 @@ const DockButton: React.FC<{ item: DockItem }> = ({ item }) => {
       onClick={() => togglePopover(item.id)}
     >
       {item.label}
+      {item.id === 'drive' && <LinkedBadge />}
       <span className="cf-key">{item.key}</span>
     </button>
   );

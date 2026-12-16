@@ -13,6 +13,7 @@ import { GridStep } from '../../inspector/steps/GridStep';
 import { ContentStep } from '../../inspector/steps/ContentStep';
 import { DriveStep } from '../../inspector/steps/DriveStep';
 import { SourceSettings } from './SourceViews';
+import { LinkedBadge } from './LinkedBadge';
 import { StepTitle } from './Popover';
 import { closeSheet, openSheet, useShell, type SheetTab } from './uiState';
 
@@ -71,6 +72,7 @@ export const Sheet: React.FC = () => {
                 onClick={() => openSheet(item.id)}
               >
                 <StepTitle text={item.label} />
+                {item.id === 'drive' && <LinkedBadge />}
               </button>
             );
           })}

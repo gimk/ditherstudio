@@ -6,7 +6,7 @@
  */
 
 import React, { useRef } from 'react';
-import { Eye, EyeOff, GripVertical, X } from 'lucide-react';
+import { GripVertical, X } from 'lucide-react';
 
 import { setHoverAnchor, useChainEditor } from './chainContext';
 import { MiniHistogram } from './MiniHistogram';
@@ -21,6 +21,10 @@ export interface CardFrameProps {
   disabled?: boolean;
   /** Draw the histogram (output cards of derived channels, for example, do not). */
   histogram?: boolean;
+  /** Draw another card's histogram (the output card shows what goes into it). */
+  histogramKey?: string;
+  /** Labels under the two ends of the histogram. */
+  axis?: [string, string];
   /** Present on step cards only. */
   tools?: {
     onToggle: () => void;
@@ -45,6 +49,8 @@ export const CardFrame: React.FC<CardFrameProps> = ({
   className = '',
   disabled = false,
   histogram = true,
+  histogramKey,
+  axis,
   tools,
   headerExtra,
   onKeyDown,
@@ -100,13 +106,14 @@ export const CardFrame: React.FC<CardFrameProps> = ({
           <span className="rl-card-tools">
             <button
               type="button"
-              className="rl-tool"
-              title={disabled ? 'Turn this step back on' : 'Turn this step off to compare'}
-              aria-label={disabled ? 'Enable step' : 'Disable step'}
-              aria-pressed={disabled}
+              role="switch"
+              aria-checked={!disabled}
+              className={`rl-step-switch${disabled ? '' : ' is-on'}`}
+              title={disabled ? 'Off: this step is skipped. Click to turn it on.' : 'On. Click to skip this step and compare.'}
+              aria-label="Step on"
               onClick={tools.onToggle}
             >
-              {disabled ? <EyeOff size={12} /> : <Eye size={12} />}
+              <span className="rl-step-switch-knob" aria-hidden />
             </button>
             <button
               type="button"
@@ -121,7 +128,9 @@ export const CardFrame: React.FC<CardFrameProps> = ({
         )}
       </div>
       {children && <div className="rl-card-body">{children}</div>}
-      {histogram && <MiniHistogram summary={editor.histogram(cardKey)} dim={disabled} />}
+      {histogram && (
+        <MiniHistogram summary={editor.histogram(histogramKey ?? cardKey)} dim={disabled} axis={axis} />
+      )}
       {error && (
         <p className="rl-card-error" role="alert">
           {error}

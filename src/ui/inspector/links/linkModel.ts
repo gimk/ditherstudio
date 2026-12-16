@@ -80,7 +80,11 @@ export function paramText(value: ParamValue, knobs: readonly Knob[]): string {
 
 export interface SummarySegment {
   text: string;
+  /** What the segment is: the input, a step, or what the link produces. */
+  role: 'source' | 'step' | 'output';
   disabled?: boolean;
+  /** A range that runs high to low: drawn with an arrow so it is not missed. */
+  reversed?: boolean;
   /** For a gradient or palette output: the first and last colours, drawn as swatches. */
   colors?: [Color, Color];
 }
@@ -118,35 +122,112 @@ function stepSegment(step: Step, names: NameLookup): SummarySegment {
     default:
       break;
   }
-  return step.disabled ? { text, disabled: true } : { text };
+  return step.disabled ? { text, role: 'step', disabled: true } : { text, role: 'step' };
 }
 
 /**
- * The chain read left to right in plain words, as segments the row joins with
- * arrows: `Darkness → Invert → Dither 4 → 0 … 1.2`.
+ * An output range in the property's units. Low to high reads `0–1.2×` (with
+ * spaces around the dash when a bound is negative, so `−180 – 180°` is not read as
+ * a subtraction); high to low reads `1.2 → 0×` and is flagged `reversed`. A bound
+ * set by a knob shows the knob's current value: the row reads as a value.
+ */
+export function rangeText(
+  lo: ParamValue,
+  hi: ParamValue,
+  unit: string,
+  knobs: readonly Knob[],
+): { text: string; reversed: boolean } {
+  const loValue = resolveParam(lo, knobs);
+  const hiValue = resolveParam(hi, knobs);
+  const loText = formatNumber(loValue).replace(/^-/, '−');
+  const hiText = formatNumber(hiValue).replace(/^-/, '−');
+  const reversed = hiValue < loValue;
+  if (reversed) return { text: `${loText} → ${hiText}${unit}`, reversed };
+  const spaced = loText.startsWith('−') || hiText.startsWith('−');
+  return { text: `${loText}${spaced ? ' – ' : '–'}${hiText}${unit}`, reversed };
+}
+
+/**
+ * The chain read left to right in plain words: the source, the steps, then what
+ * the property gets — `Darkness · Invert · Dither 4 · 0–1.2×`.
  */
 export function chainSummary(chain: Chain, names: NameLookup, unit = ''): SummarySegment[] {
-  const out: SummarySegment[] = [{ text: sourceName(chain.source, names) }];
+  const out: SummarySegment[] = [{ text: sourceName(chain.source, names), role: 'source' }];
   for (const step of chain.steps) out.push(stepSegment(step, names));
   if (chain.output.kind === 'range') {
-    const lo = paramText(chain.output.lo, names.knobs);
-    const hi = paramText(chain.output.hi, names.knobs);
-    out.push({ text: `${lo} … ${hi}${unit}` });
+    const range = rangeText(chain.output.lo, chain.output.hi, unit, names.knobs);
+    out.push(
+      range.reversed
+        ? { text: range.text, role: 'output', reversed: true }
+        : { text: range.text, role: 'output' },
+    );
   } else if (chain.output.kind === 'gradient') {
     const stops = chain.output.stops;
     if (stops.length >= 2) {
-      out.push({ text: 'gradient', colors: [stops[0].color, stops[stops.length - 1].color] });
+      out.push({
+        text: 'gradient',
+        role: 'output',
+        colors: [stops[0].color, stops[stops.length - 1].color],
+      });
     }
   } else if (chain.output.kind === 'palette') {
     const colors = chain.output.colors;
-    out.push({ text: `palette ${colors.length}`, colors: [colors[0], colors[colors.length - 1]] });
+    out.push({
+      text: `palette ${colors.length}`,
+      role: 'output',
+      colors: [colors[0], colors[colors.length - 1]],
+    });
   }
   return out;
 }
 
 /** The summary as one string, for a tooltip. */
 export function summaryText(segments: readonly SummarySegment[]): string {
-  return segments.map((segment) => segment.text).join(' → ');
+  return segments.map((segment) => segment.text).join(' · ');
+}
+
+/**
+ * What a formula reads, in order of first use and without repeats: channel,
+ * custom channel and knob names. A custom formula's summary shows these instead
+ * of the bare words "Custom formula".
+ */
+export function formulaInputs(expr: Expr, names: NameLookup): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (name: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    out.push(name);
+  };
+  const walk = (node: Expr): void => {
+    switch (node.op) {
+      case 'channel':
+        add(sourceName({ kind: 'channel', id: node.id }, names));
+        return;
+      case 'derived':
+        add(sourceName({ kind: 'derived', id: node.id }, names));
+        return;
+      case 'knob':
+        add(sourceName({ kind: 'knob', id: node.id }, names));
+        return;
+      case 'call':
+        node.args.forEach(walk);
+        return;
+      case 'binary':
+        walk(node.a);
+        walk(node.b);
+        return;
+      case 'if':
+        walk(node.cond);
+        walk(node.then);
+        walk(node.else);
+        return;
+      default:
+        return;
+    }
+  };
+  walk(expr);
+  return out;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -351,4 +432,41 @@ export function combineModeName(mode: string): string {
 /** A new blank id for things the editor creates outside the catalog. */
 export function freshUid(): string {
   return newUid();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Where things are used                                                      */
+/* -------------------------------------------------------------------------- */
+
+/** True when `node` (an Expr, or step params inside one) refers to the knob anywhere. */
+export function refersToKnob(node: unknown, id: string): boolean {
+  if (Array.isArray(node)) return node.some((item) => refersToKnob(item, id));
+  if (node === null || typeof node !== 'object') return false;
+  const record = node as Record<string, unknown>;
+  if (record.op === 'knob' && record.id === id) return true;
+  return Object.values(record).some((value) => refersToKnob(value, id));
+}
+
+/**
+ * What reads a knob: the linked properties of the first layer (by id) and the
+ * custom channels (by name), so the knob row can say what moving it changes.
+ */
+export function knobUsage(project: Project, id: string): { props: PropertyId[]; channels: string[] } {
+  const props: PropertyId[] = [];
+  const layer = project.layers[0];
+  if (layer) {
+    for (const key of Object.keys(layer.props) as PropertyId[]) {
+      const value = layer.props[key];
+      if (value && value.kind === 'link' && refersToKnob(value.expr, id)) props.push(key);
+    }
+  }
+  const channels = project.channels.filter((channel) => refersToKnob(channel.expr, id)).map((c) => c.name);
+  return { props, channels };
+}
+
+/** How many properties of the first layer follow a link. */
+export function linkedCount(project: Project): number {
+  const layer = project.layers[0];
+  if (!layer) return 0;
+  return Object.values(layer.props).filter((value) => value?.kind === 'link').length;
 }

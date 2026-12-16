@@ -1,12 +1,12 @@
 /**
  * One numeric field of a card (§6): a slider with a number field, or just the number
- * field. Knobbable fields carry a ⋯ button and a right-click menu: "Make this a
+ * field. Knobbable fields carry a knob button and a right-click menu: "Make this a
  * knob". A field that is a knob shows the knob's name as a chip instead; the chip's
  * menu has "Unlink from knob", which puts the current value back.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Link2 } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 
 import type { Knob } from '../../../core/document/types';
 import type { ParamValue } from '../../../core/expr/chainTypes';
@@ -134,7 +134,7 @@ export const ParamControl: React.FC<ParamControlProps> = ({
           title={`Linked to the knob “${knob?.name ?? '?'}” (${current}). Click for options.`}
           onClick={() => setMenuOpen((open) => !open)}
         >
-          <Link2 size={10} aria-hidden />
+          <SlidersHorizontal size={11} aria-hidden />
           <span className="rl-chip-name">{knob?.name ?? 'missing knob'}</span>
           <span className="rl-chip-value">{Number(current.toFixed(3))}</span>
         </button>
@@ -146,22 +146,30 @@ export const ParamControl: React.FC<ParamControlProps> = ({
           hardMin={min}
           hardMax={max}
           step={step}
+          unit={unit}
           onChange={set}
         />
       ) : (
-        <NumberInput value={current} min={min} max={max} step={step} onChange={set} />
+        <NumberInput
+          value={current}
+          min={min}
+          max={max}
+          step={step}
+          unit={unit}
+          ariaLabel={bare ? label : undefined}
+          onChange={set}
+        />
       )}
-      {unit && <span className="rl-unit">{unit}</span>}
       {knobbable && !knobId && (
         <button
           type="button"
-          className="rl-dots"
-          title="Options: make this a knob"
-          aria-label={`Options for ${label}`}
+          className="rl-knob-btn"
+          title="Make this a knob: a slider you can move without opening the link"
+          aria-label={`Make ${label} a knob`}
           aria-haspopup="menu"
           onClick={() => setMenuOpen((open) => !open)}
         >
-          ⋯
+          <SlidersHorizontal size={12} />
         </button>
       )}
       {menuOpen && (

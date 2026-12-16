@@ -4,7 +4,7 @@
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Code2, Unlink } from 'lucide-react';
+import { Code2, Pin } from 'lucide-react';
 
 import type { Expr, PropertyId } from '../../../core/document/types';
 import { isCustomLink } from '../../../core/expr/chainTypes';
@@ -17,6 +17,8 @@ import { CardFrame } from './CardFrame';
 import { ChainColumn } from './ChainColumn';
 import { ChainEditorProvider, type WriteOpts } from './chainContext';
 import { FormulaEditor } from './FormulaEditor';
+import { useFormulaDraft } from './formulaDrafts';
+import { exprKey } from '../../../core/expr/evaluate';
 import { errorForCard, planInspection, type NameLookup, type OutputSpec } from './linkModel';
 
 export interface ChainEditorProps {
@@ -28,6 +30,8 @@ export interface ChainEditorProps {
   onCommit: (expr: Expr, opts?: WriteOpts) => void;
   onUnlink?: () => void;
   onClose?: () => void;
+  /** Where broken formula text is kept when the editor closes (see formulaDrafts). */
+  draftKey?: string;
 }
 
 export const ChainEditor: React.FC<ChainEditorProps> = ({
@@ -39,13 +43,17 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
   onCommit,
   onUnlink,
   onClose,
+  draftKey,
 }) => {
   const derived = useDocumentSlice((project) => project.channels);
   const knobs = useDocumentSlice((project) => project.knobs);
   const names: NameLookup = useMemo(() => ({ derived, knobs }), [derived, knobs]);
 
-  const [tab, setTab] = useState<'steps' | 'formula'>('steps');
-  const [formulaInvalid, setFormulaInvalid] = useState(false);
+  // A broken draft reopens on the formula tab, where it can be fixed.
+  const draft = useFormulaDraft(draftKey);
+  const hasDraft = draft !== null && draft.base === exprKey(expr);
+  const [tab, setTab] = useState<'steps' | 'formula'>(hasDraft ? 'formula' : 'steps');
+  const [formulaInvalid, setFormulaInvalid] = useState(hasDraft);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [lastInserted, setLastInserted] = useState<string | null>(null);
 
@@ -151,10 +159,10 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
           <button
             type="button"
             className="btn btn-sm rl-unlink-btn"
-            title="Remove link and return to a constant"
+            title="Stop following the image and go back to the value this had before"
             onClick={onUnlink}
           >
-            <Unlink size={11} aria-hidden /> Unlink
+            <Pin size={12} aria-hidden /> Use a fixed value
           </button>
         )}
       </div>
@@ -198,6 +206,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({
             onCommit(nextExpr);
           }}
           onValidChange={handleValidChange}
+          draftKey={draftKey}
         />
       )}
     </div>
